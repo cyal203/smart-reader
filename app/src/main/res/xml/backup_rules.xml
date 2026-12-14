@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Inclui apenas dados não sensíveis (biblioteca e progresso). -->
+    <include domain="database" path="smart_reader.db" />
+    <include domain="sharedpref" path="." />
+    <!-- Arquivos (documents/, textcache/) ficam fora: só banco e preferências. -->
+</full-backup-content>

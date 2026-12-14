@@ -1,0 +1,717 @@
+package com.smartreader.app.ui.screens.reader
+
+import android.app.Activity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.smartreader.app.data.db.AnnotationEntity
+import com.smartreader.app.domain.parser.DocumentContent
+import com.smartreader.app.domain.parser.ParserRegistry
+import com.smartreader.app.domain.parser.Position
+import com.smartreader.app.ui.LibraryViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.roundToInt
+
+/** Item achatado do leitor (capítulos + parágrafos em uma lista só). */
+private sealed interface FlatItem {
+    val chapterIndex: Int
+    data class Head(override val chapterIndex: Int, val title: String) : FlatItem
+    data class Para(
+        override val chapterIndex: Int,
+        val paraIndex: Int,
+        val text: String,
+        val style: com.smartreader.app.domain.parser.ParagraphStyle,
+    ) : FlatItem
+}
+
+private val READER_THEMES = listOf("light", "dark", "sepia")
+
+private data class ReaderColors(val bg: Color, val fg: Color, val accent: Color)
+
+private fun colorsFor(theme: String): ReaderColors = when (theme) {
+    "dark" -> ReaderColors(Color(0xFF121212), Color(0xFFCCCCCC), Color(0xFF90CAF9))
+    "sepia" -> ReaderColors(Color(0xFFF4E8D1), Color(0xFF5B4636), Color(0xFFB07D2B))
+    else -> ReaderColors(Color(0xFFFAFAF7), Color(0xFF1A1A1A), Color(0xFF1B3A5C))
+}
+
+/**
+ * Leitor de documentos de texto (EPUB, TXT, DOCX, ODT, RTF, HTML, MOBI,
+ * PPTX, XLSX e visualização compatível de DOC/PPT/XLS).
+ *
+ * Recursos: temas claro/escuro/sépia, fonte, espaçamento, margens,
+ * brilho, sumário, pesquisa, marca-página, marca-texto, anotações,
+ * retomada de leitura e envio para narração/leitura dinâmica.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReaderScreen(
+    vm: LibraryViewModel,
+    bookId: Long,
+    onBack: () -> Unit,
+    onOpenAnnotations: () -> Unit,
+    onOpenDynamic: () -> Unit,
+    onStartTts: (chapterIndex: Int, paraIndex: Int) -> Unit,
+) {
+    val book by vm.library.observeById(bookId).collectAsState(initial = null)
+    val settings by vm.settings.settings.collectAsState(
+        initial = com.smartreader.app.data.prefs.SettingsDataStore.Settings()
+    )
+    val annotations by vm.annotationsFor(bookId).collectAsState(initial = emptyList())
+    val context = LocalContext.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+
+    // Conteúdo do documento
+    var content by remember { mutableStateOf<DocumentContent?>(null) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(bookId) {
+        val b = book ?: return@LaunchedEffect
+        try {
+            val parsed = withContext(Dispatchers.IO) {
+                ParserRegistry.parseCached(
+                    bookId,
+                    File(vm.library.documentsDir, b.storagePath),
+                    com.smartreader.app.domain.format.Format.valueOf(b.format),
+                )
+            }
+            content = parsed
+            if (parsed == null) loadError = "Formato não suportado pelo leitor de texto."
+        } catch (e: Exception) {
+            loadError = "Falha ao abrir o documento: ${e.message}"
+        }
+    }
+
+    // Itens achatados
+    val flat: List<FlatItem> = remember(content) {
+        buildList {
+            content?.chapters?.forEachIndexed { ci, ch ->
+                add(FlatItem.Head(ci, ch.title))
+                ch.paragraphs.forEachIndexed { pi, p ->
+                    add(FlatItem.Para(ci, pi, p.text, p.style))
+                }
+            }
+        }
+    }
+    val chapterStartIndex = remember(content) {
+        flat.mapIndexedNotNull { idx, item -> if (item is FlatItem.Head) item.chapterIndex to idx else null }
+            .toMap()
+    }
+
+    // Estado de rolagem + retomada
+    val listState = rememberLazyListState()
+    var resumed by remember { mutableStateOf(false) }
+    LaunchedEffect(flat, book?.positionKey, resumed) {
+        if (flat.isEmpty() || resumed) return@LaunchedEffect
+        val key = book?.positionKey
+        if (key != null) {
+            val ci = Position.chapterIndex(key)
+            val pi = Position.paragraphIndex(key)
+            val headIdx = chapterStartIndex[ci] ?: 0
+            // Avança até o parágrafo salvo dentro do capítulo
+            var target = headIdx
+            for (i in headIdx until flat.size) {
+                val item = flat[i]
+                if (item is FlatItem.Head && i > headIdx) break
+                if (item is FlatItem.Para && item.chapterIndex == ci && item.paraIndex >= pi) {
+                    target = i
+                    break
+                }
+            }
+            listState.scrollToItem(target)
+        }
+        resumed = true
+    }
+
+    // Tema do leitor + cores
+    var themeIdx by remember(settings.readingTheme) {
+        mutableIntStateOf(READER_THEMES.indexOf(settings.readingTheme).coerceAtLeast(0))
+    }
+    val colors = colorsFor(READER_THEMES[themeIdx])
+
+    // Barras de controle
+    var barsVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(barsVisible, content) {
+        if (barsVisible && content != null) {
+            delay(4500)
+            barsVisible = false
+        }
+    }
+
+    // Sumário
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    // Pesquisa
+    var showSearch by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var searchHits by remember { mutableStateOf(listOf<Int>()) }
+    var hitIndex by remember { mutableIntStateOf(0) }
+    // Anotação do parágrafo tocado
+    var tappedPara by remember { mutableStateOf<FlatItem.Para?>(null) }
+    var showNoteDialog by remember { mutableStateOf(false) }
+    var noteText by remember { mutableStateOf("") }
+    // Marca-página (persistida)
+    val bookmarks by vm.bookmarksFor(bookId).collectAsState(initial = emptyList())
+    val firstVisible = flat.getOrNull(listState.firstVisibleItemIndex)
+    val currentKey = firstVisible?.let {
+        Position.of(it.chapterIndex, (it as? FlatItem.Para)?.paraIndex ?: 0)
+    }
+    val bookmarked = currentKey != null && bookmarks.any { it.positionKey == currentKey }
+
+    // Conjunto de chaves destacadas (marca-texto)
+    val highlightKeys = remember(annotations) {
+        annotations.filter { it.type == "HIGHLIGHT" }.map { it.positionKey }.toSet()
+    }
+    val noteKeys = remember(annotations) {
+        annotations.filter { it.type == "NOTE" }.associate { it.positionKey to it.note }
+    }
+
+    // Salvar progresso
+    LaunchedEffect(listState, flat.size) {
+        if (flat.isEmpty()) return@LaunchedEffect
+        snapshotFlow { listState.firstVisibleItemIndex }
+            .distinctUntilChanged()
+            .collect { idx ->
+                if (idx in flat.indices && resumed) {
+                    val item = flat[idx]
+                    val ci = item.chapterIndex
+                    val pi = (item as? FlatItem.Para)?.paraIndex ?: 0
+                    val progress = idx.toFloat() / flat.size.coerceAtLeast(1)
+                    vm.saveProgress(bookId, progress, Position.of(ci, pi), false)
+                }
+            }
+    }
+
+    // Brilho
+    LaunchedEffect(settings.brightness) {
+        val activity = context as? Activity ?: return@LaunchedEffect
+        val attrs = activity.window.attributes
+        attrs.screenBrightness = settings.brightness.takeIf { it in 0.01f..1f } ?: -1f
+        activity.window.attributes = attrs
+    }
+
+    // Tela sempre ligada
+    DisposableEffect(settings.keepScreenOn) {
+        view.keepScreenOn = settings.keepScreenOn
+        onDispose { view.keepScreenOn = false }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet {
+                Text(
+                    "Sumário",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(16.dp),
+                )
+                HorizontalDivider()
+                LazyColumn {
+                    itemsIndexed(content?.toc ?: emptyList()) { _, toc ->
+                        Text(
+                            toc.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val idx = chapterStartIndex[toc.chapterIndex] ?: 0
+                                    scope.launchScroll(listState, idx)
+                                    barsVisible = false
+                                }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+            }
+        },
+    ) {
+        Scaffold(
+            containerColor = colors.bg,
+            topBar = {
+                if (barsVisible) {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                book?.title ?: "",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = colors.fg,
+                            )
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = onBack) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Voltar", tint = colors.fg)
+                            }
+                        },
+                        actions = {
+                            IconButton(onClick = { showSearch = true }) {
+                                Icon(Icons.Filled.Search, contentDescription = "Pesquisar no documento",
+                                    tint = colors.fg)
+                            }
+                            IconButton(onClick = { barsVisible = false; scope.launch { drawerState.open() } }) {
+                                Icon(Icons.Filled.MenuBook, contentDescription = "Sumário",
+                                    tint = colors.fg)
+                            }
+                            IconButton(onClick = {
+                                val key = currentKey ?: return@IconButton
+                                vm.toggleBookmark(bookId, key, book?.title ?: "Marca-página")
+                            }) {
+                                Icon(
+                                    if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                                    contentDescription = "Marca-página", tint = colors.fg,
+                                )
+                            }
+                            IconButton(onClick = onOpenAnnotations) {
+                                Icon(Icons.Filled.TextFields, contentDescription = "Anotações",
+                                    tint = colors.fg)
+                            }
+                            IconButton(onClick = onOpenDynamic) {
+                                Icon(Icons.Filled.GraphicEq, contentDescription = "Leitura dinâmica",
+                                    tint = colors.fg)
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.bg),
+                    )
+                }
+            },
+            bottomBar = {
+                if (barsVisible) {
+                    ReaderControlsBar(
+                        colors = colors,
+                        fontSize = settings.fontSizeSp,
+                        onFontSize = { vm.setFontSize(it) },
+                        themeName = READER_THEMES[themeIdx],
+                        onCycleTheme = {
+                            themeIdx = (themeIdx + 1) % READER_THEMES.size
+                            vm.setReadingTheme(READER_THEMES[themeIdx])
+                        },
+                        fontFamily = settings.fontFamily,
+                        onCycleFont = {
+                            val order = listOf("serif", "sans", "monospace")
+                            vm.setFontFamily(order[(order.indexOf(settings.fontFamily) + 1) % order.size])
+                        },
+                        lineSpacing = settings.lineSpacing,
+                        onLineSpacing = { vm.setLineSpacing(it) },
+                        margin = settings.marginDp,
+                        onMargin = { vm.setMargin(it) },
+                        onListen = {
+                            val item = flat.getOrNull(listState.firstVisibleItemIndex)
+                            onStartTts(item?.chapterIndex ?: 0,
+                                (item as? FlatItem.Para)?.paraIndex ?: 0)
+                        },
+                    )
+                }
+            },
+        ) { padding ->
+            Box(Modifier.padding(padding).fillMaxSize()) {
+                when {
+                    loadError != null -> Centered(colors, loadError!!)
+                    content == null -> Centered(colors, "Carregando…")
+                    else -> LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                detectTapGestures(onTap = { barsVisible = !barsVisible })
+                            },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            horizontal = settings.marginDp.dp,
+                            vertical = 16.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        itemsIndexed(flat) { idx, item ->
+                            when (item) {
+                                is FlatItem.Head -> Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = colors.accent,
+                                    modifier = Modifier.padding(top = 20.dp, bottom = 4.dp),
+                                )
+                                is FlatItem.Para -> {
+                                    val key = Position.of(item.chapterIndex, item.paraIndex)
+                                    val isHighlighted = key in highlightKeys
+                                    val note = noteKeys[key]
+                                    ParagraphText(
+                                        item = item,
+                                        colors = colors,
+                                        fontSize = settings.fontSizeSp,
+                                        lineSpacing = settings.lineSpacing,
+                                        fontFamily = when (settings.fontFamily) {
+                                            "monospace" -> FontFamily.Monospace
+                                            "sans" -> FontFamily.SansSerif
+                                            else -> FontFamily.Serif
+                                        },
+                                        highlighted = isHighlighted,
+                                        hasNote = note != null,
+                                        searchActive = query.isNotBlank(),
+                                        query = query,
+                                        onTap = {
+                                            tappedPara = item
+                                            barsVisible = true
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Indicador de pesquisa
+                if (searchHits.isNotEmpty() && query.isNotBlank()) {
+                    Text(
+                        "${hitIndex + 1}/${searchHits.size}",
+                        color = colors.fg,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 72.dp)
+                            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    // ---- Diálogo de pesquisa ----
+    if (showSearch) {
+        AlertDialog(
+            onDismissRequest = { showSearch = false },
+            title = { Text("Pesquisar no documento") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = { Text("Termo") },
+                        singleLine = true,
+                    )
+                    if (searchHits.isNotEmpty()) {
+                        Text("${searchHits.size} resultado(s) — ${hitIndex + 1}º")
+                    } else if (query.length >= 2) {
+                        Text("Nenhum resultado")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    searchHits = if (query.isBlank()) emptyList()
+                    else flat.mapIndexedNotNull { idx, item ->
+                        val text = when (item) {
+                            is FlatItem.Para -> item.text
+                            is FlatItem.Head -> item.title
+                        }
+                        if (text.contains(query, ignoreCase = true)) idx else null
+                    }
+                    hitIndex = 0
+                    searchHits.firstOrNull()?.let { scope.launchScroll(listState, it) }
+                }) { Text("Buscar") }
+            },
+            dismissButton = {
+                Row {
+                    if (searchHits.size > 1) {
+                        TextButton(onClick = {
+                            hitIndex = (hitIndex - 1 + searchHits.size) % searchHits.size
+                            scope.launchScroll(listState, searchHits[hitIndex])
+                        }) { Text("Anterior") }
+                        TextButton(onClick = {
+                            hitIndex = (hitIndex + 1) % searchHits.size
+                            scope.launchScroll(listState, searchHits[hitIndex])
+                        }) { Text("Próximo") }
+                    }
+                    TextButton(onClick = { showSearch = false }) { Text("Fechar") }
+                }
+            },
+        )
+    }
+
+    // ---- Diálogo de anotação do parágrafo ----
+    val tapped = tappedPara
+    if (tapped != null) {
+        AlertDialog(
+            onDismissRequest = { tappedPara = null; showNoteDialog = false },
+            title = { Text("Parágrafo") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        tapped.text.take(300) + if (tapped.text.length > 300) "…" else "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 8,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (showNoteDialog) {
+                        OutlinedTextField(
+                            value = noteText,
+                            onValueChange = { noteText = it },
+                            label = { Text("Sua nota") },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = {
+                        vm.toggleHighlight(
+                            bookId,
+                            Position.of(tapped.chapterIndex, tapped.paraIndex),
+                            tapped.text,
+                        )
+                        tappedPara = null
+                    }) { Text("Destacar") }
+                    TextButton(onClick = {
+                        if (showNoteDialog) {
+                            vm.addNote(
+                                bookId,
+                                Position.of(tapped.chapterIndex, tapped.paraIndex),
+                                tapped.text,
+                                noteText,
+                            )
+                            noteText = ""
+                            showNoteDialog = false
+                            tappedPara = null
+                        } else {
+                            showNoteDialog = true
+                        }
+                    }) { Text(if (showNoteDialog) "Salvar nota" else "Anotar") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { tappedPara = null; showNoteDialog = false }) {
+                    Text("Fechar")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun Centered(colors: ReaderColors, text: String) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(text, color = colors.fg)
+    }
+}
+
+@Composable
+private fun ParagraphText(
+    item: FlatItem.Para,
+    colors: ReaderColors,
+    fontSize: Int,
+    lineSpacing: Float,
+    fontFamily: FontFamily,
+    highlighted: Boolean,
+    hasNote: Boolean,
+    searchActive: Boolean,
+    query: String,
+    onTap: () -> Unit,
+) {
+    val baseModifier = Modifier
+        .fillMaxWidth()
+        .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }
+
+    val annotated = remember(item.text, query, searchActive, highlighted, colors) {
+        if (searchActive && query.isNotBlank() && item.text.contains(query, ignoreCase = true)) {
+            buildAnnotatedString {
+                var start = 0
+                val lower = item.text.lowercase()
+                val q = query.lowercase()
+                while (true) {
+                    val idx = lower.indexOf(q, start)
+                    if (idx < 0) {
+                        append(item.text.substring(start))
+                        break
+                    }
+                    append(item.text.substring(start, idx))
+                    withStyle(SpanStyle(background = Color(0x66FFD54F))) {
+                        append(item.text.substring(idx, idx + q.length))
+                    }
+                    start = idx + q.length
+                }
+            }
+        } else {
+            androidx.compose.ui.text.AnnotatedString(item.text)
+        }
+    }
+
+    val style = when (item.style) {
+        com.smartreader.app.domain.parser.ParagraphStyle.HEADING1 ->
+            MaterialTheme.typography.headlineMedium.copy(fontSize = (fontSize + 6).sp, color = colors.accent)
+        com.smartreader.app.domain.parser.ParagraphStyle.HEADING2 ->
+            MaterialTheme.typography.titleLarge.copy(fontSize = (fontSize + 3).sp, color = colors.accent)
+        com.smartreader.app.domain.parser.ParagraphStyle.HEADING3 ->
+            MaterialTheme.typography.titleMedium.copy(fontSize = (fontSize + 1).sp, color = colors.accent)
+        com.smartreader.app.domain.parser.ParagraphStyle.QUOTE ->
+            MaterialTheme.typography.bodyLarge.copy(
+                fontSize = fontSize.sp, color = colors.fg.copy(alpha = 0.85f),
+                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+            )
+        com.smartreader.app.domain.parser.ParagraphStyle.CODE ->
+            MaterialTheme.typography.bodyMedium.copy(
+                fontSize = (fontSize - 2).sp, fontFamily = FontFamily.Monospace, color = colors.fg,
+            )
+        com.smartreader.app.domain.parser.ParagraphStyle.LIST_ITEM ->
+            MaterialTheme.typography.bodyLarge.copy(fontSize = fontSize.sp, color = colors.fg)
+        else -> MaterialTheme.typography.bodyLarge.copy(fontSize = fontSize.sp, color = colors.fg)
+    }
+
+    val bg = when {
+        highlighted -> Color(0x33F5B942)
+        else -> Color.Transparent
+    }
+
+    val indent = if (item.style == com.smartreader.app.domain.parser.ParagraphStyle.LIST_ITEM) 12.dp else 0.dp
+
+    Box(
+        modifier = baseModifier
+            .then(if (bg != Color.Transparent) Modifier.background(bg, RoundedCornerShape(4.dp)) else Modifier)
+            .padding(start = indent),
+    ) {
+        Text(
+            text = annotated,
+            style = style,
+            lineHeight = (fontSize * lineSpacing).sp,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (hasNote) {
+            Icon(
+                imageVector = Icons.Filled.Bookmark,
+                contentDescription = "Com nota",
+                tint = Color(0xFFE5484D),
+                modifier = Modifier.align(Alignment.TopEnd).size(12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReaderControlsBar(
+    colors: ReaderColors,
+    fontSize: Int,
+    onFontSize: (Int) -> Unit,
+    themeName: String,
+    onCycleTheme: () -> Unit,
+    fontFamily: String,
+    onCycleFont: () -> Unit,
+    lineSpacing: Float,
+    onLineSpacing: (Float) -> Unit,
+    margin: Int,
+    onMargin: (Int) -> Unit,
+    onListen: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.bg.copy(alpha = 0.97f))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = { onFontSize((fontSize - 1).coerceAtLeast(12)) }) {
+            Icon(Icons.Filled.FormatSize, contentDescription = "Diminuir fonte", tint = colors.fg)
+        }
+        Text("$fontSize", color = colors.fg, style = MaterialTheme.typography.bodyMedium)
+        IconButton(onClick = { onFontSize((fontSize + 1).coerceAtMost(30)) }) {
+            Icon(Icons.Filled.FormatSize, contentDescription = "Aumentar fonte", tint = colors.fg)
+        }
+        TextButton(onClick = onCycleTheme) {
+            Text(
+                when (themeName) { "dark" -> "Escuro"; "sepia" -> "Sépia"; else -> "Claro" },
+                color = colors.fg,
+            )
+        }
+        TextButton(onClick = onCycleFont) {
+            Text(
+                when (fontFamily) { "sans" -> "Sans"; "monospace" -> "Mono"; else -> "Serif" },
+                color = colors.fg,
+            )
+        }
+        TextButton(onClick = { onLineSpacing(if (lineSpacing >= 2.0f) 1.2f else (lineSpacing + 0.3f)) }) {
+            Text("Espaço", color = colors.fg)
+        }
+        TextButton(onClick = { onMargin(if (margin >= 40) 8 else margin + 8) }) {
+            Text("Margem", color = colors.fg)
+        }
+        IconButton(onClick = onListen) {
+            Icon(Icons.Filled.GraphicEq, contentDescription = "Ouvir", tint = colors.accent)
+        }
+    }
+}
+
+// ---- helpers de escopo ----
+private fun CoroutineScope.launchScroll(state: LazyListState, index: Int) {
+    launch { state.animateScrollToItem(index.coerceAtLeast(0)) }
+}

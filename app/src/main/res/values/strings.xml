@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Smart Reader</string>
+
+    <!-- Google Drive: substitua pelo seu OAuth client ID (Google Cloud Console) -->
+    <string name="google_oauth_client_id">COLE_SEU_OAUTH_CLIENT_ID.apps.googleusercontent.com</string>
+
+    <!-- Navegação -->
+    <string name="nav_home">Início</string>
+    <string name="nav_library">Biblioteca</string>
+    <string name="nav_import">Importar</string>
+    <string name="nav_music">Música</string>
+    <string name="nav_dynamic">Leitura dinâmica</string>
+    <string name="nav_drive">Google Drive</string>
+    <string name="nav_history">Histórico</string>
+    <string name="nav_settings">Configurações</string>
+
+    <!-- Ações -->
+    <string name="action_import">Importar arquivos</string>
+    <string name="action_search">Pesquisar</string>
+    <string name="action_settings">Configurações</string>
+    <string name="action_continue_reading">Continuar lendo</string>
+    <string name="action_favorites">Favoritos</string>
+    <string name="action_finished">Concluídos</string>
+    <string name="action_in_progress">Em andamento</string>
+    <string name="action_delete">Excluir</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_confirm">Confirmar</string>
+    <string name="action_ok">OK</string>
+
+    <!-- Notificações -->
+    <string name="notification_channel_tts">Narração (Text-to-Speech)</string>
+    <string name="notification_channel_music">Música ambiente</string>
+    <string name="notification_channel_updates">Atualizações</string>
+</resources>
