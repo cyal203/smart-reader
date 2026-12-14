@@ -77,12 +77,42 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
             _importStatus.value = ImportStatus(running = true, message = "Importando ${uris.size} arquivo(s)…")
+
+            // Imagens selecionadas junto com os livros servem de capa
+            // quando têm o mesmo nome (ex.: `livro.epub` + `livro.jpg`).
+            val imageExts = setOf("jpg", "jpeg", "png", "webp", "bmp")
+            val imagesByBase = mutableMapOf<String, Uri>()
+            val bookUris = mutableListOf<Uri>()
+            for (uri in uris) {
+                val name = withContext(Dispatchers.IO) { library.displayNameOf(uri) }
+                val ext = name?.substringAfterLast('.', "")?.lowercase() ?: ""
+                if (name != null && ext in imageExts) {
+                    imagesByBase[name.substringBeforeLast('.').lowercase()] = uri
+                } else {
+                    bookUris += uri
+                }
+            }
+
             var ok = 0
             var dup = 0
             var fail = 0
-            for (uri in uris) {
+            for (uri in bookUris) {
                 try {
-                    val result = withContext(Dispatchers.IO) { library.importFromUri(uri) }
+                    val cover = withContext(Dispatchers.IO) {
+                        val name = library.displayNameOf(uri)
+                        name?.let { imagesByBase[it.substringBeforeLast('.').lowercase()] }
+                    }
+                    val coverBytes = cover?.let { u ->
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                library.appContext.contentResolver.openInputStream(u)
+                                    ?.use { it.readBytes() }
+                            }.getOrNull()
+                        }
+                    }
+                    val result = withContext(Dispatchers.IO) {
+                        library.importFromUri(uri, coverBytes)
+                    }
                     if (result.duplicated) dup++ else ok++
                 } catch (e: Exception) {
                     fail++
@@ -103,6 +133,31 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun consumeImportStatus() {
         _importStatus.value = ImportStatus()
+    }
+
+    /** Define a capa a partir de uma imagem escolhida pelo usuário. */
+    fun pickCover(bookId: Long, uri: Uri) {
+        viewModelScope.launch {
+            _importStatus.value = ImportStatus(running = true, message = "Definindo capa…")
+            val ok = withContext(Dispatchers.IO) { library.setCoverFromUri(bookId, uri) }
+            _importStatus.value = ImportStatus(
+                message = if (ok) "Capa atualizada." else "Não foi possível usar essa imagem.",
+            )
+        }
+    }
+
+    /** Busca automática de capa na web (Google Books) para o livro. */
+    fun fetchOnlineCover(book: BookEntity) {
+        viewModelScope.launch {
+            _importStatus.value = ImportStatus(running = true, message = "Buscando capa…")
+            val bytes = withContext(Dispatchers.IO) {
+                com.smartreader.app.domain.cover.CoverFetcher.fetchOnline(book.title, book.author)
+            }
+            val ok = bytes != null && withContext(Dispatchers.IO) { library.setCover(book.id, bytes) }
+            _importStatus.value = ImportStatus(
+                message = if (ok) "Capa encontrada na web." else "Nenhuma capa encontrada para este título.",
+            )
+        }
     }
 
     fun setFavorite(book: BookEntity, favorite: Boolean) = viewModelScope.launch {
@@ -280,8 +335,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun driveDownload(file: com.smartreader.app.data.drive.DriveManager.DriveFile, context: android.content.Context) =
         viewModelScope.launch {
-            val uri = driveManager.download(file) ?: return@launch
-            importUris(listOf(uri))
+            // Baixa o livro + imagem com o mesmo nome (capa, se existir)
+            val uris = driveManager.downloadWithSiblingCover(file)
+            if (uris.isEmpty()) return@launch
+            importUris(uris)
         }
 
     // ---- Coleções ----

@@ -3,6 +3,18 @@
 Todas as datas no formato AAAA-MM-DD. O projeto segue SemVer
 (`versionName` no `app/build.gradle.kts`).
 
+## [1.0.1] — 2026-12-14
+
+### Corrigido
+- Leitor de PDF e leitor de texto não abriam: os efeitos de carregamento
+  rodavam antes do livro ser carregado do banco e nunca re-executavam
+  (tela em branco até forçar o reabertura).
+
+### Adicionado
+- Capas automáticas na importação, nesta prioridade: capa embutida no
+  arquivo → imagem com o mesmo nome junto ao livro (local e Google Drive)
+  → busca online (Google Books). Troca manual em Detalhes (web ou galeria).
+
 ## [1.0.0] — 2026-12-14
 
 ### Adicionado

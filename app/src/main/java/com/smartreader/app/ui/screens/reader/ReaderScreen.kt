@@ -138,8 +138,12 @@ fun ReaderScreen(
     // Conteúdo do documento
     var content by remember { mutableStateOf<DocumentContent?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(bookId) {
+    // A chave inclui storagePath: `book` chega de forma assíncrona, então o
+    // efeito precisa (re)executar quando o livro for carregado do banco.
+    LaunchedEffect(bookId, book?.storagePath) {
         val b = book ?: return@LaunchedEffect
+        content = null
+        loadError = null
         try {
             val parsed = withContext(Dispatchers.IO) {
                 ParserRegistry.parseCached(

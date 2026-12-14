@@ -34,6 +34,7 @@ class DriveManager(private val context: Context) {
         val name: String,
         val size: Long,
         val extension: String,
+        val parents: List<String> = emptyList(),
     )
 
     data class State(
@@ -123,7 +124,7 @@ class DriveManager(private val context: Context) {
             ).joinToString(" or ") { "mimeType = '$it'" }
             val result = d.files().list()
                 .setQ("trashed = false and ($mimeFilter)")
-                .setFields("files(id,name,size,mimeType)")
+                .setFields("files(id,name,size,mimeType,parents)")
                 .setPageSize(100)
                 .execute()
             val files = (result.files ?: emptyList()).map { f ->
@@ -132,6 +133,7 @@ class DriveManager(private val context: Context) {
                     name = f.name,
                     size = f.getSize() ?: 0L,
                     extension = f.name.substringAfterLast('.', ""),
+                    parents = f.getParents() ?: emptyList(),
                 )
             }
             _state.value = _state.value.copy(syncing = false, files = files,
@@ -160,5 +162,47 @@ class DriveManager(private val context: Context) {
             _state.value = _state.value.copy(syncing = false, error = "Falha no download de ${file.name}")
             null
         }
+    }
+
+    /**
+     * Baixa o livro e, quando existe, uma imagem com o mesmo nome na mesma
+     * pasta (ex.: `livro.pdf` + `livro.jpg`) para servir de capa.
+     * Retorna a lista de Uris: [livro, capa?].
+     */
+    suspend fun downloadWithSiblingCover(file: DriveFile): List<Uri> = withContext(Dispatchers.IO) {
+        val bookUri = download(file) ?: return@withContext emptyList()
+        val coverUri = runCatching { downloadSiblingCover(file) }.getOrNull()
+        listOfNotNull(bookUri, coverUri)
+    }
+
+    /** Procura e baixa a imagem com o mesmo nome do livro no Drive. */
+    private suspend fun downloadSiblingCover(file: DriveFile): Uri? {
+        val d = drive ?: return null
+        val base = file.name.substringBeforeLast('.', "")
+        if (base.isBlank()) return null
+        val imageExts = listOf("jpg", "jpeg", "png", "webp", "bmp")
+        val escaped = base.replace("\\", "\\\\").replace("'", "\\'")
+
+        val result = d.files().list()
+            .setQ("trashed = false and mimeType contains 'image/' and name contains '$escaped'")
+            .setFields("files(id,name,parents)")
+            .setPageSize(25)
+            .execute()
+        val candidates = (result.files ?: emptyList()).filter { f ->
+            f.name.substringBeforeLast('.', "").equals(base, ignoreCase = true) &&
+                f.name.substringAfterLast('.', "").lowercase() in imageExts
+        }
+        if (candidates.isEmpty()) return null
+
+        // Prefere a imagem da mesma pasta do livro
+        val sameFolder = candidates.firstOrNull { f ->
+            val parents = f.getParents() ?: emptyList()
+            file.parents.isNotEmpty() && parents.any { it in file.parents }
+        } ?: candidates.first()
+
+        val dir = java.io.File(context.cacheDir, "drive").apply { mkdirs() }
+        val target = java.io.File(dir, sameFolder.name)
+        d.files().get(sameFolder.id).executeAndDownloadTo(FileOutputStream(target))
+        return Uri.fromFile(target)
     }
 }

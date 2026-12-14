@@ -86,7 +86,9 @@ fun PdfReaderScreen(
     val context = LocalContext.current
     val view = LocalView.current
 
-    val engine = remember(bookId) {
+    // `book` chega de forma assíncrona: a chave precisa ser o arquivo,
+    // senão o engine ficaria null para sempre (tela em branco).
+    val engine = remember(book?.storagePath) {
         book?.let { PdfEngine(File(vm.library.documentsDir, it.storagePath)) }
     }
     var pageCount by remember { mutableStateOf(0) }

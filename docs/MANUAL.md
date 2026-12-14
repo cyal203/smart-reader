@@ -9,6 +9,12 @@
 - Arquivos repetidos (mesmo conteúdo) não entram duas vezes.
 - Título, autor e capa são extraídos quando disponíveis; depois você pode
   editar em **Detalhes → ✎**.
+- **Capa automática**: na importação o app procura, nesta ordem — capa
+  embutida no arquivo → **imagem com o mesmo nome** junto ao livro
+  (ex.: `livro.epub` + `livro.jpg`, local ou no Google Drive) → busca na
+  web (Google Books).
+- Para trocar a capa: **Detalhes → Buscar capa** (web) ou **Escolher
+  imagem** (galeria do celular).
 
 ### Organizar
 - **Busca** por título ou autor (lupa na Biblioteca ou aba de pesquisa global).

@@ -17,11 +17,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -84,6 +86,20 @@ fun BookDetailScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) vm.attachMusic(bookId, uri) }
 
+    // Seletor de imagem para definir a capa do livro
+    val coverLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri -> if (uri != null) vm.pickCover(bookId, uri) }
+
+    val importStatus by vm.importStatus.collectAsState()
+    // Some com o feedback da capa depois de alguns segundos
+    LaunchedEffect(importStatus.message, importStatus.running) {
+        if (importStatus.message != null && !importStatus.running) {
+            kotlinx.coroutines.delay(4000)
+            vm.consumeImportStatus()
+        }
+    }
+
     val current = book ?: return
 
     Scaffold(
@@ -143,6 +159,41 @@ fun BookDetailScreen(
                         )
                     }
                 }
+            }
+
+            // Capa: buscar automaticamente na web ou escolher uma imagem
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { vm.fetchOnlineCover(current) },
+                    modifier = Modifier.weight(1f),
+                    enabled = importStatus.running.not(),
+                ) {
+                    Icon(
+                        Icons.Filled.CloudDownload,
+                        contentDescription = null,
+                        modifier = Modifier.width(18.dp),
+                    )
+                    Text("  Buscar capa")
+                }
+                OutlinedButton(
+                    onClick = { coverLauncher.launch("image/*") },
+                    modifier = Modifier.weight(1f),
+                    enabled = importStatus.running.not(),
+                ) {
+                    Icon(
+                        Icons.Filled.Image,
+                        contentDescription = null,
+                        modifier = Modifier.width(18.dp),
+                    )
+                    Text("  Escolher imagem")
+                }
+            }
+            if (importStatus.message != null) {
+                Text(
+                    importStatus.message!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
 
             // Progresso

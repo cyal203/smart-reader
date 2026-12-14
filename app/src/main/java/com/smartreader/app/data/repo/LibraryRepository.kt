@@ -3,10 +3,12 @@ package com.smartreader.app.data.repo
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import com.smartreader.app.data.db.BookEntity
 import com.smartreader.app.data.db.ReadingEventEntity
 import com.smartreader.app.data.db.SmartReaderDatabase
+import com.smartreader.app.domain.cover.CoverFetcher
 import com.smartreader.app.domain.format.Format
 import com.smartreader.app.domain.format.FormatDetector
 import com.smartreader.app.domain.parser.ParserRegistry
@@ -36,6 +38,8 @@ class LibraryRepository(
     private val coversDir: File get() = File(context.filesDir, "covers").apply { mkdirs() }
     val textCacheDir: File get() = File(context.filesDir, "textcache").apply { mkdirs() }
 
+    private val MAX_COVER_BYTES = 8 * 1024 * 1024
+
     // ---- Consultas (Flow) ----
     fun observeAll(): Flow<List<BookEntity>> = booksDao.observeAll()
     fun observeFavorites(): Flow<List<BookEntity>> = booksDao.observeFavorites()
@@ -50,9 +54,9 @@ class LibraryRepository(
     suspend fun get(id: Long): BookEntity? = booksDao.getById(id)
 
     // ---- Importação ----
-    suspend fun importFromUri(uri: Uri): ImportResult = withContext(Dispatchers.IO) {
+    suspend fun importFromUri(uri: Uri, coverOverride: ByteArray? = null): ImportResult = withContext(Dispatchers.IO) {
         val resolver: ContentResolver = context.contentResolver
-        val displayName = queryDisplayName(resolver, uri) ?: "arquivo"
+        val displayName = displayNameOf(uri) ?: "arquivo"
         val ext = displayName.substringAfterLast('.', "")
 
         // 1) Cópia para o armazenamento interno com SHA-256 em streaming
@@ -140,10 +144,23 @@ class LibraryRepository(
         )
         val id = booksDao.insert(book)
 
-        // Capa extraída (EPUB)
-        if (coverBytes != null) {
+        // Capa, nesta prioridade:
+        // 1) imagem escolhida pelo usuário (coverOverride)
+        // 2) capa embutida no arquivo (EPUB)
+        // 3) imagem com o mesmo nome junto ao livro (mesma pasta / galeria)
+        // 4) busca automática online (Google Books)
+        var cover = coverOverride ?: coverBytes
+        if (cover == null) {
+            cover = runCatching { findLocalSiblingCover(displayName) }.getOrNull()
+        }
+        if (cover == null) {
+            cover = runCatching {
+                CoverFetcher.fetchOnline(title ?: heuristicTitle, author ?: heuristicAuthor)
+            }.getOrNull()
+        }
+        if (cover != null) {
             runCatching {
-                File(coversDir, "$id.jpg").writeBytes(coverBytes)
+                File(coversDir, "$id.jpg").writeBytes(cover)
                 booksDao.update(book.copy(id = id, coverPath = "covers/$id.jpg"))
             }
         }
@@ -176,9 +193,10 @@ class LibraryRepository(
         null
     }
 
-    private fun queryDisplayName(resolver: ContentResolver, uri: Uri): String? {
+    /** Nome exibido do arquivo representado por [uri] (SAF). */
+    fun displayNameOf(uri: Uri): String? {
         if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) {
                     val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                     if (idx >= 0) return c.getString(idx)
@@ -196,6 +214,97 @@ class LibraryRepository(
 
     fun coverFor(book: BookEntity): File? =
         book.coverPath?.let { File(context.filesDir, it) }?.takeIf { it.exists() }
+
+    /**
+     * Salva uma capa (bytes) para o livro e atualiza a biblioteca.
+     * Retorna true em caso de sucesso.
+     */
+    suspend fun setCover(bookId: Long, bytes: ByteArray): Boolean =
+        withContext(Dispatchers.IO) {
+            if (bytes.isEmpty()) return@withContext false
+            runCatching {
+                File(coversDir, "$bookId.jpg").writeBytes(bytes)
+                val book = booksDao.getById(bookId) ?: return@runCatching false
+                booksDao.update(book.copy(coverPath = "covers/$bookId.jpg"))
+                true
+            }.getOrDefault(false)
+        }
+
+    /** Define a capa escolhida pelo usuário (imagem da galeria/arquivos). */
+    suspend fun setCoverFromUri(bookId: Long, uri: Uri): Boolean =
+        withContext(Dispatchers.IO) {
+            val bytes = runCatching {
+                val input = appContext.contentResolver.openInputStream(uri)
+                    ?: return@runCatching null
+                input.use { readLimited(it, MAX_COVER_BYTES) }
+            }.getOrNull() ?: return@withContext false
+            setCover(bookId, bytes)
+        }
+
+    /**
+     * Procura imagem com o mesmo nome do arquivo (ex.: `livro.epub` +
+     * `livro.jpg` na mesma pasta) na galeria do celular.
+     */
+    suspend fun findLocalSiblingCover(displayName: String): ByteArray? =
+        withContext(Dispatchers.IO) {
+            val base = displayName.substringBeforeLast('.', "").trim()
+            if (base.isBlank()) return@withContext null
+
+            val projection = arrayOf(
+                MediaStore.Images.Media._ID,
+                MediaStore.Images.Media.DISPLAY_NAME,
+            )
+            val found = mutableListOf<Pair<String, Uri>>()
+            runCatching {
+                appContext.contentResolver.query(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    projection,
+                    null, null,
+                    "${MediaStore.Images.Media.DATE_ADDED} DESC",
+                )?.use { cursor ->
+                    val nameIdx = cursor.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
+                    val idIdx = cursor.getColumnIndex(MediaStore.Images.Media._ID)
+                    while (cursor.moveToNext()) {
+                        val name = cursor.getString(nameIdx) ?: continue
+                        val imgBase = name.substringBeforeLast('.', "")
+                        if (imgBase.equals(base, ignoreCase = true)) {
+                            val contentUri = Uri.withAppendedPath(
+                                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                cursor.getString(idIdx),
+                            )
+                            found += name to contentUri
+                        }
+                    }
+                }
+            }
+
+            // Prioriza JPG, depois PNG/WebP/BMP
+            val priority = listOf("jpg", "jpeg", "png", "webp", "bmp")
+            val best = found.minByOrNull { (name, _) ->
+                val ext = name.substringAfterLast('.', "").lowercase()
+                priority.indexOf(ext).takeIf { it >= 0 } ?: priority.size
+            } ?: return@withContext null
+
+            runCatching {
+                val input = appContext.contentResolver.openInputStream(best.second)
+                    ?: return@runCatching null
+                input.use { readLimited(it, MAX_COVER_BYTES) }
+            }.getOrNull()
+        }
+
+    private fun readLimited(input: java.io.InputStream, max: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > max) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray().takeIf { it.isNotEmpty() }
+    }
 
     /**
      * Texto completo do livro (cache em arquivo) — usado na pesquisa de
