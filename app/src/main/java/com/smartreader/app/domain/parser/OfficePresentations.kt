@@ -11,7 +11,7 @@ class PptxParser : DocumentParser {
 
     override val formats = setOf(Format.PPTX)
 
-    override fun parse(file: File, format: Format): DocumentContent = ZipFile(file).use { zip ->
+    override fun parse(file: File, format: Format, imagesDir: File?): DocumentContent = ZipFile(file).use { zip ->
         // Ordem dos slides via presentation.xml + rels
         val slidePaths = linkedSetOf<String>()
         zip.getEntry("ppt/presentation.xml")?.let { entry ->
@@ -97,7 +97,7 @@ class XlsxParser : DocumentParser {
 
     override val formats = setOf(Format.XLSX)
 
-    override fun parse(file: File, format: Format): DocumentContent = ZipFile(file).use { zip ->
+    override fun parse(file: File, format: Format, imagesDir: File?): DocumentContent = ZipFile(file).use { zip ->
         // Strings compartilhadas
         val sharedStrings = mutableListOf<String>()
         zip.getEntry("xl/sharedStrings.xml")?.let { entry ->

@@ -47,6 +47,9 @@ class TtsManager(context: Context) {
     var pitch: Float = 1.0f
     var voiceName: String? = null
 
+    /** Frase aguardando o motor do TTS inicializar (evita fala perdida). */
+    private var pending: Pair<String, String>? = null
+
     init {
         tts = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
@@ -84,6 +87,11 @@ class TtsManager(context: Context) {
                     }
                 })
                 ready = true
+                // Motor pronto: fala a frase que estava pendente
+                pending?.let { (text, id) ->
+                    pending = null
+                    speakSentence(text, id)
+                }
             }
         }
     }
@@ -102,7 +110,12 @@ class TtsManager(context: Context) {
 
     /** Fala uma frase isolada com id próprio (não usa fila do sistema). */
     fun speakSentence(text: String, id: String) {
-        val t = tts ?: return
+        val t = tts
+        // Motor ainda inicializando: guarda para falar assim que estiver pronto
+        if (t == null || !ready) {
+            pending = text to id
+            return
+        }
         t.setSpeechRate(speed)
         t.setPitch(pitch)
         voiceName?.let { name ->

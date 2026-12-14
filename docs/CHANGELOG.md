@@ -3,6 +3,31 @@
 Todas as datas no formato AAAA-MM-DD. O projeto segue SemVer
 (`versionName` no `app/build.gradle.kts`).
 
+## [1.0.2] — 2026-12-14
+
+### Corrigido
+- **Texto desconfigurado em MOBI/AZW**: o HTML embutido no arquivo era
+  exibido com as tags cruas na tela. O parser agora converte o HTML interno
+  em parágrafos com estilo (como o calibre), incluindo detecção de
+  codificação UTF-8 e leitura correta dos registros PalmDB.
+- **Narração TTS não iniciava**: o primeiro toque em "Ouvir" enviava
+  `ACTION_PLAY`, mas o serviço só agia se as frases já estivessem
+  carregadas — que nunca estavam na primeira chamada. Agora a primeira
+  chamada carrega o capítulo e inicia a leitura; o motor TTS também fala
+  a frase pendente quando termina de inicializar.
+- **Lentidão**: a busca no conteúdo usava `runBlocking` na thread da UI;
+  agora roda em IO com debounce de 300 ms. A busca de capa online (timeout
+  de 15 s) bloqueava cada importação — agora roda em background após o
+  import, com timeout de 5/8 s.
+
+### Adicionado
+- Imagens embutidas no leitor (EPUB e MOBI/AZW via `recindex`, HTML local
+  via `src`), decodificadas com limite de memória.
+- Cache de texto na importação (pesquisa global sem reparse) e cache LRU
+  de parse com diretório de imagens na chave.
+- Capa do MOBI pela referência EXTH 201 com fallback para a primeira
+  imagem embutida (mesma heurística do calibre).
+
 ## [1.0.1] — 2026-12-14
 
 ### Corrigido

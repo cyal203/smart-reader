@@ -68,7 +68,7 @@ class LegacyOfficeParser : DocumentParser {
 
     override val formats = setOf(Format.DOC, Format.PPT, Format.XLS)
 
-    override fun parse(file: File, format: Format): DocumentContent {
+    override fun parse(file: File, format: Format, imagesDir: File?): DocumentContent {
         val text = StringsExtractor.extract(file)
         if (text.isBlank()) {
             throw ParserException(

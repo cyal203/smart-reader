@@ -25,12 +25,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.smartreader.app.data.db.BookEntity
+import com.smartreader.app.ui.ContentHit
 import com.smartreader.app.ui.LibraryViewModel
+import kotlinx.coroutines.delay
 
 /**
  * Pesquisa global: título, autor e conteúdo dos livros importados
@@ -47,10 +50,17 @@ fun SearchScreen(
     val results by (if (query.isBlank()) vm.books else vm.search(query))
         .collectAsState(initial = emptyList())
 
-    // Busca em conteúdo: varre os trechos de texto em cache
-    val contentHits = remember(query) {
-        if (query.isBlank()) emptyList()
-        else vm.searchContent(query)
+    // Busca em conteúdo: roda fora da UI com debounce (não trava a tela)
+    val contentHits by produceState<List<ContentHit>>(
+        initialValue = emptyList(),
+        query,
+    ) {
+        if (query.isBlank()) {
+            value = emptyList()
+            return@produceState
+        }
+        delay(300) // debounce: espera o usuário parar de digitar
+        value = vm.searchContent(query)
     }
 
     Scaffold(

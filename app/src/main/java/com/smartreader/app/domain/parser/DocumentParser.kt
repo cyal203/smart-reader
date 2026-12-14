@@ -10,9 +10,10 @@ interface DocumentParser {
 
     /**
      * Converte o arquivo em conteúdo de leitura.
+     * @param imagesDir diretório onde gravar imagens embutidas (opcional).
      * @throws ParserException quando o arquivo não puder ser convertido.
      */
-    fun parse(file: File, format: Format): DocumentContent
+    fun parse(file: File, format: Format, imagesDir: File? = null): DocumentContent
 }
 
 class ParserException(message: String, cause: Throwable? = null) : Exception(message, cause)

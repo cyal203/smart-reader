@@ -18,8 +18,8 @@ import java.util.concurrent.TimeUnit
 object CoverFetcher {
 
     private val http = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
         .build()
 
     private const val MAX_BYTES = 5 * 1024 * 1024

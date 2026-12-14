@@ -9,7 +9,7 @@ class TxtParser : DocumentParser {
 
     override val formats = setOf(Format.TXT)
 
-    override fun parse(file: File, format: Format): DocumentContent {
+    override fun parse(file: File, format: Format, imagesDir: File?): DocumentContent {
         val bytes = file.readBytes()
         val charset = detectCharset(bytes)
         val text = String(bytes, charset)

@@ -29,23 +29,29 @@ object ParserRegistry {
     /**
      * Converte o arquivo para leitura. Para PDF retorna null —
      * o PDF usa renderização nativa ([com.smartreader.app.domain.pdf]).
+     * @param imagesDir onde gravar imagens embutidas (EPUB/MOBI), opcional.
      */
-    fun parse(file: File, format: Format): DocumentContent? {
+    fun parse(file: File, format: Format, imagesDir: File? = null): DocumentContent? {
         if (format == Format.PDF) return null
         val parser = parserFor(format)
             ?: if (format != Format.UNKNOWN) LegacyOfficeParser() else null
             ?: return null
-        return parser.parse(file, format)
+        return parser.parse(file, format, imagesDir)
     }
 
     // ---- Cache em memória (LRU simples) ----
     private const val MAX_CACHE = 8
     private val cache = LinkedHashMap<String, DocumentContent>(MAX_CACHE, 0.75f, true)
 
-    fun parseCached(bookId: Long, file: File, format: Format): DocumentContent? {
-        val key = "$bookId:${file.lastModified()}:${file.length()}"
+    fun parseCached(
+        bookId: Long,
+        file: File,
+        format: Format,
+        imagesDir: File? = null,
+    ): DocumentContent? {
+        val key = "$bookId:${file.lastModified()}:${file.length()}:${imagesDir != null}"
         synchronized(cache) { cache[key] }?.let { return it }
-        val content = parse(file, format) ?: return null
+        val content = parse(file, format, imagesDir) ?: return null
         synchronized(cache) {
             if (cache.size >= MAX_CACHE) cache.remove(cache.keys.first())
             cache[key] = content

@@ -50,26 +50,27 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun search(query: String) = library.observeSearch(query)
 
-    /** Busca no texto em cache dos livros (limitado para não travar a UI). */
-    fun searchContent(query: String): List<ContentHit> {
+    /** Busca no texto em cache dos livros (roda fora da thread principal). */
+    suspend fun searchContent(query: String): List<ContentHit> {
         if (query.isBlank()) return emptyList()
         val q = query.trim()
-        val out = mutableListOf<ContentHit>()
-        val covers = library.textCacheDir
-        for (file in covers.listFiles().orEmpty()) {
-            if (out.size >= 30) break
-            val bookId = file.nameWithoutExtension.toLongOrNull() ?: continue
-            val book = runCatching {
-                kotlinx.coroutines.runBlocking { library.get(bookId) }
-            }.getOrNull() ?: continue
-            val text = runCatching { file.readText() }.getOrNull() ?: continue
-            val idx = text.indexOf(q, ignoreCase = true)
-            if (idx < 0) continue
-            val start = (idx - 60).coerceAtLeast(0)
-            val end = (idx + q.length + 60).coerceAtMost(text.length)
-            out += ContentHit(book, text.substring(start, end).replace('\n', ' '))
+        return withContext(Dispatchers.IO) {
+            val out = mutableListOf<ContentHit>()
+            val files = library.textCacheDir.listFiles()?.sortedByDescending { it.lastModified() }
+                ?: return@withContext emptyList()
+            for (file in files) {
+                if (out.size >= 30) break
+                val bookId = file.nameWithoutExtension.toLongOrNull() ?: continue
+                val book = library.get(bookId) ?: continue
+                val text = runCatching { file.readText() }.getOrNull() ?: continue
+                val idx = text.indexOf(q, ignoreCase = true)
+                if (idx < 0) continue
+                val start = (idx - 60).coerceAtLeast(0)
+                val end = (idx + q.length + 60).coerceAtMost(text.length)
+                out += ContentHit(book, text.substring(start, end).replace('\n', ' '))
+            }
+            out
         }
-        return out
     }
 
     /** Importa uma ou várias URIs escolhidas pelo seletor do Android (SAF). */
@@ -96,6 +97,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             var ok = 0
             var dup = 0
             var fail = 0
+            val importedIds = mutableListOf<Long>()
             for (uri in bookUris) {
                 try {
                     val cover = withContext(Dispatchers.IO) {
@@ -114,8 +116,15 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                         library.importFromUri(uri, coverBytes)
                     }
                     if (result.duplicated) dup++ else ok++
+                    if (!result.duplicated) importedIds += result.bookId
                 } catch (e: Exception) {
                     fail++
+                }
+            }
+            // Capa online em background: não bloqueia a importação
+            importedIds.forEach { id ->
+                viewModelScope.launch(Dispatchers.IO) {
+                    runCatching { library.ensureOnlineCover(id) }
                 }
             }
             _importStatus.value = ImportStatus(

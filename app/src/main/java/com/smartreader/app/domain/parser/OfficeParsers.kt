@@ -15,7 +15,7 @@ class DocxParser : DocumentParser {
 
     override val formats = setOf(Format.DOCX)
 
-    override fun parse(file: File, format: Format): DocumentContent = ZipFile(file).use { zip ->
+    override fun parse(file: File, format: Format, imagesDir: File?): DocumentContent = ZipFile(file).use { zip ->
         val docEntry = zip.getEntry("word/document.xml")
             ?: throw ParserException("DOCX sem word/document.xml")
         val xml = zip.getInputStream(docEntry).use { String(it.readBytes(), Charsets.UTF_8) }
@@ -95,7 +95,7 @@ class OdtParser : DocumentParser {
 
     override val formats = setOf(Format.ODT)
 
-    override fun parse(file: File, format: Format): DocumentContent = ZipFile(file).use { zip ->
+    override fun parse(file: File, format: Format, imagesDir: File?): DocumentContent = ZipFile(file).use { zip ->
         val entry = zip.getEntry("content.xml")
             ?: throw ParserException("ODT sem content.xml")
         val xml = zip.getInputStream(entry).use { String(it.readBytes(), Charsets.UTF_8) }

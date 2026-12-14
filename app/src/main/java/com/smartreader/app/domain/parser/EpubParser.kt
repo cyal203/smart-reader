@@ -19,7 +19,7 @@ class EpubParser : DocumentParser {
 
     override val formats = setOf(Format.EPUB)
 
-    override fun parse(file: File, format: Format): DocumentContent {
+    override fun parse(file: File, format: Format, imagesDir: File?): DocumentContent {
         ZipFile(file).use { zip ->
             // 1) container.xml → caminho do OPF
             val container = zip.getInputStream(
@@ -77,7 +77,9 @@ class EpubParser : DocumentParser {
                 val doc = Jsoup.parse(xhtml)
                 val chapterTitle = doc.selectFirst("h1, h2, title")?.text()?.ifBlank { null }
                     ?: "Capítulo ${chapters.size + 1}"
-                val paragraphs = HtmlToParagraphs.convert(doc.body() ?: doc)
+                val paragraphs = HtmlToParagraphs.convert(doc.body() ?: doc) { ref ->
+                    extractImage(zip, item.href, ref, imagesDir)
+                }
                 if (paragraphs.isEmpty()) continue
                 chapterIndexByHref[item.href] = chapters.size
                 chapters.add(
@@ -111,6 +113,35 @@ class EpubParser : DocumentParser {
     }
 
     private data class ManifestItem(val href: String, val mediaType: String, val properties: String)
+
+    /**
+     * Extrai uma imagem do ZIP para [imagesDir] e retorna o caminho absoluto.
+     * [baseHref] é o capítulo atual (para resolver caminhos relativos).
+     */
+    private fun extractImage(
+        zip: ZipFile,
+        baseHref: String,
+        ref: String,
+        imagesDir: File?,
+    ): String? {
+        if (imagesDir == null) return null
+        val clean = ref.substringBefore('#').trim()
+        if (clean.isBlank()) return null
+        val href = resolvePath(baseHref.substringBeforeLast('/', ""), clean)
+        val entry = runCatching { zip.getEntry(href) }.getOrNull() ?: return null
+        return runCatching {
+            zip.getInputStream(entry).use { input ->
+                imagesDir.mkdirs()
+                val name = href.replace('/', '_').replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    .takeIf { it.isNotBlank() } ?: "img_${href.hashCode()}.jpg"
+                val out = File(imagesDir, name)
+                if (!out.exists() || out.length() == 0L) {
+                    out.outputStream().use { input.copyTo(it) }
+                }
+                out.absolutePath
+            }
+        }.getOrNull()
+    }
 
     /** Parse XML namespace-tolerante (OPF/NCX usam prefixos como dc:). */
     private fun parseXml(xml: String): org.w3c.dom.Document =

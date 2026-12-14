@@ -1,6 +1,8 @@
 package com.smartreader.app.ui.screens.reader
 
 import android.app.Activity
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -61,6 +63,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -95,6 +98,7 @@ private sealed interface FlatItem {
         val paraIndex: Int,
         val text: String,
         val style: com.smartreader.app.domain.parser.ParagraphStyle,
+        val image: String? = null,
     ) : FlatItem
 }
 
@@ -150,6 +154,7 @@ fun ReaderScreen(
                     bookId,
                     File(vm.library.documentsDir, b.storagePath),
                     com.smartreader.app.domain.format.Format.valueOf(b.format),
+                    vm.library.imagesDirFor(bookId),
                 )
             }
             content = parsed
@@ -165,7 +170,7 @@ fun ReaderScreen(
             content?.chapters?.forEachIndexed { ci, ch ->
                 add(FlatItem.Head(ci, ch.title))
                 ch.paragraphs.forEachIndexed { pi, p ->
-                    add(FlatItem.Para(ci, pi, p.text, p.style))
+                    add(FlatItem.Para(ci, pi, p.text, p.style, p.image))
                 }
             }
         }
@@ -411,25 +416,33 @@ fun ReaderScreen(
                                     val key = Position.of(item.chapterIndex, item.paraIndex)
                                     val isHighlighted = key in highlightKeys
                                     val note = noteKeys[key]
-                                    ParagraphText(
-                                        item = item,
-                                        colors = colors,
-                                        fontSize = settings.fontSizeSp,
-                                        lineSpacing = settings.lineSpacing,
-                                        fontFamily = when (settings.fontFamily) {
-                                            "monospace" -> FontFamily.Monospace
-                                            "sans" -> FontFamily.SansSerif
-                                            else -> FontFamily.Serif
-                                        },
-                                        highlighted = isHighlighted,
-                                        hasNote = note != null,
-                                        searchActive = query.isNotBlank(),
-                                        query = query,
-                                        onTap = {
-                                            tappedPara = item
-                                            barsVisible = true
-                                        },
-                                    )
+                                    if (item.image != null) {
+                                        InlineImage(
+                                            path = item.image,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                    if (item.text.isNotBlank() || item.image == null) {
+                                        ParagraphText(
+                                            item = item,
+                                            colors = colors,
+                                            fontSize = settings.fontSizeSp,
+                                            lineSpacing = settings.lineSpacing,
+                                            fontFamily = when (settings.fontFamily) {
+                                                "monospace" -> FontFamily.Monospace
+                                                "sans" -> FontFamily.SansSerif
+                                                else -> FontFamily.Serif
+                                            },
+                                            highlighted = isHighlighted,
+                                            hasNote = note != null,
+                                            searchActive = query.isNotBlank(),
+                                            query = query,
+                                            onTap = {
+                                                tappedPara = item
+                                                barsVisible = true
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -567,6 +580,32 @@ fun ReaderScreen(
 private fun Centered(colors: ReaderColors, text: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(text, color = colors.fg)
+    }
+}
+
+/** Imagem embutida no documento (EPUB/MOBI), decodificada com limite de memória. */
+@Composable
+private fun InlineImage(path: String, modifier: Modifier = Modifier) {
+    val bitmap = remember(path) {
+        runCatching {
+            val file = File(path)
+            if (!file.exists() || file.length() == 0L) return@runCatching null
+            // Descobre o tamanho sem decodificar tudo (evita OOM)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= 1600 || bounds.outHeight / (sample * 2) >= 1600) {
+                sample *= 2
+            }
+            BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+        }.getOrNull()
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = null,
+            modifier = modifier.padding(vertical = 8.dp),
+        )
     }
 }
 

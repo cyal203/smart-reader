@@ -103,12 +103,6 @@ class TtsService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_PLAY -> if (sentences.isNotEmpty()) {
-                paused = false
-                _playing.value = true
-                speakCurrent()
-                updateNotification()
-            }
             ACTION_PAUSE -> {
                 paused = true
                 _playing.value = false
@@ -120,15 +114,32 @@ class TtsService : Service() {
             }
             ACTION_NEXT -> goTo(index + 1)
             ACTION_PREV -> goTo(max(0, index - 1))
-            else -> {
-                bookId = intent?.getLongExtra(EXTRA_BOOK_ID, -1) ?: -1
-                mode = intent?.getStringExtra(EXTRA_MODE) ?: "text"
-                val chapter = intent?.getIntExtra(EXTRA_CHAPTER, 0) ?: 0
-                val paragraph = intent?.getIntExtra(EXTRA_PARAGRAPH, 0) ?: 0
-                startReading(chapter, paragraph)
+            ACTION_PLAY -> if (sentences.isNotEmpty() && content != null) {
+                // Retomar narração já iniciada
+                paused = false
+                _playing.value = true
+                speakCurrent()
+                updateNotification()
+            } else {
+                // Primeira chamada: inicia a leitura do zero (ou de onde parou)
+                startFromIntent(intent)
             }
+            else -> startFromIntent(intent)
         }
         return START_NOT_STICKY
+    }
+
+    /** Lê os extras do intent e inicia a narração. */
+    private fun startFromIntent(intent: Intent?) {
+        bookId = intent?.getLongExtra(EXTRA_BOOK_ID, -1) ?: -1
+        mode = intent?.getStringExtra(EXTRA_MODE) ?: "text"
+        val chapter = intent?.getIntExtra(EXTRA_CHAPTER, 0) ?: 0
+        val paragraph = intent?.getIntExtra(EXTRA_PARAGRAPH, 0) ?: 0
+        if (bookId <= 0) {
+            stopSelf()
+            return
+        }
+        startReading(chapter, paragraph)
     }
 
     private fun startReading(chapter: Int, paragraph: Int) {
@@ -153,10 +164,12 @@ class TtsService : Service() {
                 val doc = withContextIO {
                     val book = (application as SmartReaderApp).container.library.get(bookId)
                     book?.let {
+                        val lib = (application as SmartReaderApp).container.library
                         ParserRegistry.parseCached(
                             bookId,
-                            File((application as SmartReaderApp).container.library.documentsDir, it.storagePath),
+                            File(lib.documentsDir, it.storagePath),
                             com.smartreader.app.domain.format.Format.valueOf(it.format),
+                            lib.imagesDirFor(bookId),
                         )
                     }
                 }

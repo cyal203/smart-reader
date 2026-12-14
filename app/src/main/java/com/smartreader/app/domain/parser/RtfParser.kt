@@ -17,7 +17,7 @@ class RtfParser : DocumentParser {
 
     override val formats = setOf(Format.RTF)
 
-    override fun parse(file: File, format: Format): DocumentContent {
+    override fun parse(file: File, format: Format, imagesDir: File?): DocumentContent {
         val raw = file.readBytes().toString(Charsets.ISO_8859_1)
         val text = stripRtf(raw)
         val paragraphs = TextUtils.toParagraphs(text)

@@ -113,13 +113,25 @@ class LibraryRepository(
             temp.delete()
         }
 
-        // 5) Metadados (título/autor/capa) via parser
+        // 5) Registro primeiro (para ter o id e o diretório de imagens)
+        val (heuristicTitle, heuristicAuthor) = TitleHeuristic.parse(displayName)
+        val book = BookEntity(
+            title = heuristicTitle.trim().ifBlank { displayName },
+            author = heuristicAuthor,
+            format = format.name,
+            storagePath = target.name,
+            originalName = displayName,
+            sha256 = sha256,
+        )
+        val id = booksDao.insert(book)
+
+        // 6) Metadados (título/autor/capa) + cache de texto para busca global
         var title: String? = null
         var author: String? = null
         var coverBytes: ByteArray? = null
         var wordCount = 0
         try {
-            val content = ParserRegistry.parse(target, format)
+            val content = ParserRegistry.parse(target, format, imagesDirFor(id))
             if (content != null) {
                 title = content.title.ifBlank { null }
                 author = content.author
@@ -127,36 +139,39 @@ class LibraryRepository(
                 wordCount = content.chapters.sumOf { ch ->
                     ch.paragraphs.sumOf { p -> p.text.count { it.isWhitespace() || it == ' ' } + 1 }
                 }
+                // Texto em cache: pesquisa global sem reparse
+                runCatching {
+                    val text = content.chapters.joinToString("\n\n") { ch ->
+                        ch.paragraphs.joinToString("\n") { it.text }
+                    }
+                    if (text.isNotBlank()) File(textCacheDir, "$id.txt").writeText(text)
+                }
             }
-        } catch (e: ParserException) {
+        } catch (e: Exception) {
             // Formato não parseável agora: registra mesmo assim com nome do arquivo
         }
 
-        val (heuristicTitle, heuristicAuthor) = TitleHeuristic.parse(displayName)
-        val book = BookEntity(
-            title = (title ?: heuristicTitle).trim().ifBlank { displayName },
-            author = author ?: heuristicAuthor,
-            format = format.name,
-            storagePath = target.name,
-            originalName = displayName,
-            sha256 = sha256,
-            wordCount = wordCount,
-        )
-        val id = booksDao.insert(book)
+        val parsedTitle = title?.trim()?.ifBlank { null }
+        val parsedAuthor = author?.trim()?.ifBlank { null }
+        if (parsedTitle != null || parsedAuthor != null || wordCount > 0) {
+            booksDao.update(
+                book.copy(
+                    id = id,
+                    title = parsedTitle ?: book.title,
+                    author = parsedAuthor ?: book.author,
+                    wordCount = if (wordCount > 0) wordCount else book.wordCount,
+                )
+            )
+        }
 
         // Capa, nesta prioridade:
         // 1) imagem escolhida pelo usuário (coverOverride)
-        // 2) capa embutida no arquivo (EPUB)
-        // 3) imagem com o mesmo nome junto ao livro (mesma pasta / galeria)
-        // 4) busca automática online (Google Books)
+        // 2) capa embutida no arquivo (EPUB/MOBI)
+        // 3) imagem com o mesmo nome junto ao livro (galeria local)
+        // A busca online roda depois, em background (não bloqueia o import).
         var cover = coverOverride ?: coverBytes
         if (cover == null) {
             cover = runCatching { findLocalSiblingCover(displayName) }.getOrNull()
-        }
-        if (cover == null) {
-            cover = runCatching {
-                CoverFetcher.fetchOnline(title ?: heuristicTitle, author ?: heuristicAuthor)
-            }.getOrNull()
         }
         if (cover != null) {
             runCatching {
@@ -214,6 +229,23 @@ class LibraryRepository(
 
     fun coverFor(book: BookEntity): File? =
         book.coverPath?.let { File(context.filesDir, it) }?.takeIf { it.exists() }
+
+    /** Diretório das imagens embutidas do livro (EPUB/MOBI). */
+    fun imagesDirFor(bookId: Long): File =
+        File(context.filesDir, "images/$bookId").apply { mkdirs() }
+
+    /**
+     * Busca a capa na web **somente se** o livro ainda não tem uma.
+     * Chamado em background depois do import (não bloqueia a UI).
+     * @return true se o livro tem capa ao final.
+     */
+    suspend fun ensureOnlineCover(bookId: Long): Boolean = withContext(Dispatchers.IO) {
+        val book = booksDao.getById(bookId) ?: return@withContext false
+        if (coverFor(book) != null) return@withContext true
+        val bytes = CoverFetcher.fetchOnline(book.title, book.author)
+            ?: return@withContext false
+        setCover(bookId, bytes)
+    }
 
     /**
      * Salva uma capa (bytes) para o livro e atualiza a biblioteca.
@@ -313,8 +345,12 @@ class LibraryRepository(
     fun fullTextFor(book: BookEntity): String {
         val cache = File(textCacheDir, "${book.id}.txt")
         if (cache.exists()) return cache.readText()
-        val content = ParserRegistry.parseCached(book.id, fileFor(book), Format.valueOf(book.format))
-            ?: return ""
+        val content = ParserRegistry.parseCached(
+            book.id,
+            fileFor(book),
+            Format.valueOf(book.format),
+            imagesDirFor(book.id),
+        ) ?: return ""
         val text = content.chapters.joinToString("\n\n") { ch ->
             ch.paragraphs.joinToString("\n") { it.text }
         }

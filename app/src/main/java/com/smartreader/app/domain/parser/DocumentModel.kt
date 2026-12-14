@@ -9,6 +9,8 @@ enum class ParagraphStyle { BODY, HEADING1, HEADING2, HEADING3, QUOTE, CODE, LIS
 data class Paragraph(
     val text: String,
     val style: ParagraphStyle = ParagraphStyle.BODY,
+    /** Caminho absoluto de imagem embutida no documento (EPUB/MOBI), se houver. */
+    val image: String? = null,
 )
 
 /** Capítulo/seção do documento. */
