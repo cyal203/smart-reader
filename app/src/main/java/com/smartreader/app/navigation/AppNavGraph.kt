@@ -28,7 +28,6 @@ import androidx.navigation.navArgument
 import androidx.activity.ComponentActivity
 import com.smartreader.app.data.db.BookEntity
 import com.smartreader.app.ui.LibraryViewModel
-import com.smartreader.app.ui.components.PlaceholderScreen
 import com.smartreader.app.ui.screens.annotations.AnnotationsScreen
 import com.smartreader.app.ui.screens.detail.BookDetailScreen
 import com.smartreader.app.ui.screens.detail.readerRouteFor
@@ -251,12 +250,6 @@ fun AppNavGraph() {
                     bookId = bookId,
                     onBack = { nav.popBackStack() },
                 )
-            }
-            composable(Routes.COLLECTIONS) {
-                PlaceholderScreen("Coleções", "Coleções personalizadas")
-            }
-            composable(Routes.PLAYLISTS) {
-                PlaceholderScreen("Playlists", "Playlists de música ambiente")
             }
         }
     }

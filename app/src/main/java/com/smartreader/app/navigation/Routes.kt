@@ -16,8 +16,6 @@ object Routes {
     const val READER_PDF = "reader/pdf/{bookId}"
     const val VIEWER_GENERIC = "viewer/{bookId}"
     const val ANNOTATIONS = "annotations/{bookId}"
-    const val COLLECTIONS = "collections"
-    const val PLAYLISTS = "playlists"
 
     fun bookDetail(bookId: Long) = "book/$bookId"
     fun readerText(bookId: Long) = "reader/text/$bookId"
