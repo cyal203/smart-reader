@@ -3,6 +3,7 @@ name: Build & Test
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
 
@@ -20,7 +21,7 @@ jobs:
           java-version: '17'
 
       - name: Cache Gradle
-        uses: actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
 
@@ -49,7 +50,7 @@ jobs:
           java-version: '17'
 
       - name: Cache Gradle
-        uses: actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Montar APK (debug)
         run: ./gradlew :app:assembleDebug --stacktrace
