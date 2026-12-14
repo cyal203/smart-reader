@@ -14,8 +14,11 @@ O Smart Reader reúne leitura, organização e áudio em um só aplicativo:
   espaçamento, margens, brilho, sumário, pesquisa interna, marca-página e retomada.
 - **Leitor de PDF** com renderização fiel (PdfRenderer), zoom, navegação por página,
   pesquisa via OCR (ML Kit) e progresso por página.
-- **Música ambiente por livro**: associe um áudio a cada título, com volume próprio.
-- **Narração (TTS)** em voz pt-BR com controle pela notificação/lock screen.
+- **Música ambiente por livro**: associe um áudio a cada título (arquivo do
+  celular ou trilha CC/domínio público buscada na internet), com volume próprio.
+- **Narração (TTS)** em voz pt-BR com controle pela notificação/lock screen e
+  barra de progresso no leitor (slider de frases, avançar/retroceder/pausar),
+  com a palavra sendo narrada destacada no texto.
 - **Leitura dinâmica**: destaque da frase e da palavra sendo falada, sincronizado
   em tempo real com a narração — inclusive em PDFs digitalizados (via OCR).
 - **Google Drive**: conecte sua conta e importe livros da nuvem.

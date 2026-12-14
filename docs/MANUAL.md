@@ -57,6 +57,10 @@
 
 - **Detalhes do livro → Música ambiente → Selecionar música**: escolha um
   áudio do celular (um arquivo por título).
+- **Buscar trilha na internet (CC/domínio público)**: pesquisa a Internet
+  Archive por música com licença livre usando o título do livro (com
+  sugestões musicais genéricas como fallback) — o projeto nunca usa música
+  com direitos autorais. Tocando num resultado, a trilha é associada ao livro.
 - Volume próprio por livro (0–100%) + volume padrão em Configurações.
 - A música toca junto com a leitura/narração (mix de áudio do Android).
 - Aba **Música**: tocar/parar agora, ver livros com música e trocar.

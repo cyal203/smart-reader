@@ -42,9 +42,12 @@
 - [x] Velocidade ajustável (0.5x–3.0x)
 - [x] Modos: texto e PDF (avanço automático de página via OCR)
 - [x] Sincronização palavra a palavra (barramento interno)
+- [x] Barra de progresso no leitor: slider de frases + anterior/pausar/próxima/parar
+- [x] Destaque da palavra narrada no texto do leitor + auto-scroll do parágrafo
 
 ## Música ambiente
 - [x] Um arquivo de áudio por livro (escolhido pelo usuário)
+- [x] Busca de trilha na internet com licença livre (Internet Archive, CC/domínio público)
 - [x] Volume independente por livro + volume padrão global
 - [x] Loop infinito durante a leitura
 - [x] Tocar/parar pela aba Música e pela notificação

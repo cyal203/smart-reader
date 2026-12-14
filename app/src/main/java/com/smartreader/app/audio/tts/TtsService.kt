@@ -49,15 +49,21 @@ class TtsService : Service() {
         const val ACTION_STOP = "com.smartreader.app.tts.STOP"
         const val ACTION_NEXT = "com.smartreader.app.tts.NEXT"
         const val ACTION_PREV = "com.smartreader.app.tts.PREV"
+        const val ACTION_SEEK = "com.smartreader.app.tts.SEEK"
 
         const val EXTRA_BOOK_ID = "book_id"
         const val EXTRA_MODE = "mode" // "text" | "pdf"
         const val EXTRA_CHAPTER = "chapter"
         const val EXTRA_PARAGRAPH = "paragraph"
         const val EXTRA_PAGE = "page"
+        const val EXTRA_INDEX = "index" // frase alvo do SEEK
 
         private val _playing = MutableStateFlow(false)
         val playing: StateFlow<Boolean> = _playing.asStateFlow()
+
+        /** Posição da narração: (frase atual, total de frases) — barra de progresso. */
+        private val _position = MutableStateFlow(0 to 0)
+        val position: StateFlow<Pair<Int, Int>> = _position.asStateFlow()
 
         private val _currentText = MutableStateFlow("")
         val currentText: StateFlow<String> = _currentText.asStateFlow()
@@ -131,6 +137,7 @@ class TtsService : Service() {
             }
             ACTION_NEXT -> goTo(index + 1)
             ACTION_PREV -> goTo(max(0, index - 1))
+            ACTION_SEEK -> goTo(intent.getIntExtra(EXTRA_INDEX, index))
             ACTION_PLAY -> if (sentences.isNotEmpty() && content != null) {
                 // Retomar narração já iniciada
                 paused = false
@@ -283,6 +290,7 @@ class TtsService : Service() {
             _playing.value = false
             paused = true
             tts?.stop()
+            _position.value = sentences.size to sentences.size
             TtsSync.update(TtsSync.SyncState(bookId = bookId, mode = mode, isSpeaking = false))
             updateNotification()
             stopForeground(STOP_FOREGROUND_DETACH)
@@ -297,6 +305,7 @@ class TtsService : Service() {
         val s = sentences.getOrNull(index) ?: return
         Log.d(TAG, "speak[$index/${sentences.size}]: ${s.text.take(60)}")
         _currentText.value = s.text
+        _position.value = index to sentences.size
         TtsSync.update(
             TtsSync.SyncState(
                 bookId = bookId,
@@ -304,6 +313,8 @@ class TtsService : Service() {
                 chapterIndex = s.chapterIndex,
                 paragraphIndex = s.paragraphIndex,
                 sentenceText = s.text,
+                sentenceStart = s.offsetInPara,
+                sentenceEnd = s.offsetInPara + s.text.length,
                 isSpeaking = true,
                 speed = tts?.speed ?: 1f,
                 pageIndex = if (mode == "pdf") s.chapterIndex else 0,

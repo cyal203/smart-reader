@@ -64,9 +64,19 @@ class MusicService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_PLAY -> {
-                player?.play()
-                _playing.value = true
-                updateNotification()
+                // Com o serviço novo o player ainda é null: sem ler os extras
+                // aqui a música nunca começava (todos os chamadores enviam
+                // ACTION_PLAY com EXTRA_URI, e o ramo else era inalcançável).
+                val uri = intent.getStringExtra(EXTRA_URI)
+                if (uri != null && uri != currentUri) {
+                    val volume = intent.getFloatExtra(EXTRA_VOLUME, 0.5f)
+                    val title = intent.getStringExtra(EXTRA_TITLE) ?: "Música ambiente"
+                    playUri(uri, volume, title)
+                } else {
+                    player?.play()
+                    _playing.value = true
+                    updateNotification()
+                }
             }
             ACTION_PAUSE -> {
                 player?.pause()

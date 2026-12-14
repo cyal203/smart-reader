@@ -115,6 +115,11 @@ global.
   independente (mix de áudio do Android permite TTS + música juntos).
 - Um arquivo de áudio **por livro** (`musicTrackUri`, `musicVolume`),
   persistido com `takePersistableUriPermission`.
+- `InternetMusicSearch`: busca na API `advancedsearch.php` da Internet
+  Archive com filtro de licença na query (`licenseurl:*creativecommons*` /
+  `*publicdomain*`); prioriza itens musicais relacionados ao título, com
+  fallback para música CC genérica; streaming direto via
+  `https://archive.org/download/...` (sem cópia local).
 
 ## 8. Leitura dinâmica
 

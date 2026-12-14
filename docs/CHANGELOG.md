@@ -3,6 +3,37 @@
 Todas as datas no formato AAAA-MM-DD. O projeto segue SemVer
 (`versionName` no `app/build.gradle.kts`).
 
+## [1.0.4] — 2026-12-14
+
+### Corrigido
+- **Música ambiente não tocava**: o `MusicService` recebia a URI e o volume
+  pelo intent, mas nunca lia os extras — com o serviço recém-criado o player
+  era `null` e o ramo `player?.play()` era inalcançável. O `ACTION_PLAY` agora
+  cria o player com a URI recebida; notificação de pausa/retomada funciona.
+- **Filtro "Concluídos" espremido na biblioteca**: a linha de chips não
+  rolava horizontalmente e o chip era esmagado (letras empilhadas na
+  vertical). A fila agora tem `horizontalScroll`.
+
+### Adicionado
+- **Barra de progresso da narração**: no leitor, durante a narração aparece
+  uma barra com slider (frase atual/total), botões frase anterior,
+  pausar/retomar, próxima frase e parar — o slider permite avançar e
+  retroceder para qualquer frase (`ACTION_SEEK` no `TtsService`).
+- **Palavra atual destacada no texto**: a palavra sendo narrada aparece em
+  destaque (fundo âmbar + negrito) dentro do parágrafo, e o leitor rola
+  automaticamente até o parágrafo em narração.
+- **Trilha sonora da internet**: em Detalhes → Música ambiente, o botão
+  "Buscar trilha na internet" pesquisa a Internet Archive por áudios com
+  licença livre (Creative Commons/domínio público — sem música com direitos
+  autorais) usando o título do livro; tocar em um resultado resolve a URL de
+  streaming e associa a trilha ao livro.
+
+### Verificado no emulador (Pixel 3a, API 34)
+- Chip "Concluídos" renderizado na horizontal, igual aos demais filtros.
+- Barra de narração com slider/controles e palavra destacada durante o TTS.
+- Busca de trilha CC na Internet Archive e reprodução em loop com volume
+  independente da narração.
+
 ## [1.0.3] — 2026-12-14
 
 ### Corrigido

@@ -6,6 +6,7 @@ import android.content.UriPermission
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -50,11 +52,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.smartreader.app.audio.music.InternetMusicSearch
+import com.smartreader.app.audio.music.OnlineTrack
 import com.smartreader.app.data.db.BookEntity
 import com.smartreader.app.domain.format.Format
 import com.smartreader.app.ui.LibraryViewModel
@@ -62,6 +67,7 @@ import com.smartreader.app.ui.components.BookCover
 import com.smartreader.app.ui.components.formatDate
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /**
  * Página individual do livro: informações, progresso, configurações de
@@ -85,6 +91,14 @@ fun BookDetailScreen(
     val musicLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) vm.attachMusic(bookId, uri) }
+
+    // Busca de trilha com licença livre na Internet Archive
+    val scope = rememberCoroutineScope()
+    var searchingOnline by remember { mutableStateOf(false) }
+    var onlineSearched by remember { mutableStateOf(false) }
+    var onlineResults by remember { mutableStateOf<List<OnlineTrack>>(emptyList()) }
+    var pickingTrack by remember { mutableStateOf<String?>(null) }
+    var pickFailed by remember { mutableStateOf(false) }
 
     // Seletor de imagem para definir a capa do livro
     val coverLauncher = rememberLauncherForActivityResult(
@@ -271,6 +285,110 @@ fun BookDetailScreen(
                                 Text("Remover")
                             }
                         }
+                    }
+
+                    // Trilha da internet com licença livre (Creative Commons /
+                    // domínio público) — nada de música com direitos autorais.
+                    OutlinedButton(
+                        onClick = {
+                            searchingOnline = true
+                            onlineSearched = false
+                            pickFailed = false
+                            onlineResults = emptyList()
+                            scope.launch {
+                                onlineResults = InternetMusicSearch.search(current.title)
+                                searchingOnline = false
+                                onlineSearched = true
+                            }
+                        },
+                        enabled = !searchingOnline && pickingTrack == null,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Filled.CloudDownload, contentDescription = null)
+                        Text("  Buscar trilha na internet (CC/domínio público)")
+                    }
+                    if (searchingOnline) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.width(18.dp))
+                            Text(
+                                "Buscando trilhas com licença livre…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    onlineResults.forEach { track ->
+                        val picking = pickingTrack == track.identifier
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = pickingTrack == null) {
+                                    pickingTrack = track.identifier
+                                    pickFailed = false
+                                    scope.launch {
+                                        val url = InternetMusicSearch.streamUrl(track.identifier)
+                                        if (url != null) {
+                                            vm.setMusic(
+                                                bookId, url,
+                                                current.musicVolume ?: 0.5f,
+                                            )
+                                            onlineResults = emptyList()
+                                        } else {
+                                            // Item sem mp3 reproduzível: mantém a
+                                            // lista para escolher outra trilha.
+                                            pickFailed = true
+                                        }
+                                        pickingTrack = null
+                                    }
+                                }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (picking) {
+                                CircularProgressIndicator(modifier = Modifier.width(16.dp))
+                            } else {
+                                Icon(
+                                    Icons.Filled.MusicNote,
+                                    contentDescription = null,
+                                    modifier = Modifier.width(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    track.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    listOfNotNull(track.creator, track.license)
+                                        .joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    if (onlineResults.isEmpty() && !searchingOnline &&
+                        pickingTrack == null && onlineSearched
+                    ) {
+                        Text(
+                            "Nenhuma trilha com licença livre encontrada para este título.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (pickFailed) {
+                        Text(
+                            "Este item não tem arquivo de áudio reproduzível — tente outro.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
                 }
             }

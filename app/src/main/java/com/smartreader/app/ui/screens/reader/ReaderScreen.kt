@@ -33,7 +33,12 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
@@ -82,6 +87,8 @@ import com.smartreader.app.data.db.AnnotationEntity
 import com.smartreader.app.domain.parser.DocumentContent
 import com.smartreader.app.domain.parser.ParserRegistry
 import com.smartreader.app.domain.parser.Position
+import com.smartreader.app.audio.tts.TtsService
+import com.smartreader.app.audio.tts.TtsSync
 import com.smartreader.app.ui.LibraryViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -250,6 +257,23 @@ fun ReaderScreen(
         annotations.filter { it.type == "NOTE" }.associate { it.positionKey to it.note }
     }
 
+    // Narração TTS deste livro: barra de progresso + palavra atual no texto
+    val ttsSync by TtsSync.state.collectAsState()
+    val ttsPlaying by TtsService.playing.collectAsState()
+    val ttsPosition by TtsService.position.collectAsState()
+    val narration = ttsSync?.takeIf { it.bookId == bookId }
+
+    // Acompanha a narração: rola até o parágrafo sendo lido
+    LaunchedEffect(narration?.chapterIndex, narration?.paragraphIndex) {
+        val n = narration ?: return@LaunchedEffect
+        val target = flat.indexOfFirst {
+            it is FlatItem.Para &&
+                it.chapterIndex == n.chapterIndex &&
+                it.paraIndex == n.paragraphIndex
+        }
+        if (target >= 0) listState.animateScrollToItem(target)
+    }
+
     // Salvar progresso
     LaunchedEffect(listState, flat.size) {
         if (flat.isEmpty()) return@LaunchedEffect
@@ -362,31 +386,65 @@ fun ReaderScreen(
                 }
             },
             bottomBar = {
-                if (barsVisible) {
-                    ReaderControlsBar(
-                        colors = colors,
-                        fontSize = settings.fontSizeSp,
-                        onFontSize = { vm.setFontSize(it) },
-                        themeName = READER_THEMES[themeIdx],
-                        onCycleTheme = {
-                            themeIdx = (themeIdx + 1) % READER_THEMES.size
-                            vm.setReadingTheme(READER_THEMES[themeIdx])
-                        },
-                        fontFamily = settings.fontFamily,
-                        onCycleFont = {
-                            val order = listOf("serif", "sans", "monospace")
-                            vm.setFontFamily(order[(order.indexOf(settings.fontFamily) + 1) % order.size])
-                        },
-                        lineSpacing = settings.lineSpacing,
-                        onLineSpacing = { vm.setLineSpacing(it) },
-                        margin = settings.marginDp,
-                        onMargin = { vm.setMargin(it) },
-                        onListen = {
-                            val item = flat.getOrNull(listState.firstVisibleItemIndex)
-                            onStartTts(item?.chapterIndex ?: 0,
-                                (item as? FlatItem.Para)?.paraIndex ?: 0)
-                        },
-                    )
+                Column {
+                    if (narration != null && ttsPosition.second > 0) {
+                        NarrationBar(
+                            colors = colors,
+                            playing = ttsPlaying,
+                            current = ttsPosition.first,
+                            total = ttsPosition.second,
+                            onSeek = { idx ->
+                                context.startService(
+                                    android.content.Intent(context, TtsService::class.java)
+                                        .setAction(TtsService.ACTION_SEEK)
+                                        .putExtra(TtsService.EXTRA_INDEX, idx)
+                                )
+                            },
+                            onTogglePlay = {
+                                if (ttsPlaying) TtsService.pause(context)
+                                else TtsService.resume(context)
+                            },
+                            onPrev = {
+                                context.startService(
+                                    android.content.Intent(context, TtsService::class.java)
+                                        .setAction(TtsService.ACTION_PREV)
+                                )
+                            },
+                            onNext = {
+                                context.startService(
+                                    android.content.Intent(context, TtsService::class.java)
+                                        .setAction(TtsService.ACTION_NEXT)
+                                )
+                            },
+                            onStop = { TtsService.stop(context) },
+                        )
+                    }
+                    if (barsVisible) {
+                        ReaderControlsBar(
+                            colors = colors,
+                            fontSize = settings.fontSizeSp,
+                            onFontSize = { vm.setFontSize(it) },
+                            themeName = READER_THEMES[themeIdx],
+                            onCycleTheme = {
+                                themeIdx = (themeIdx + 1) % READER_THEMES.size
+                                vm.setReadingTheme(READER_THEMES[themeIdx])
+                            },
+                            fontFamily = settings.fontFamily,
+                            onCycleFont = {
+                                val order = listOf("serif", "sans", "monospace")
+                                vm.setFontFamily(order[(order.indexOf(settings.fontFamily) + 1) % order.size])
+                            },
+                            lineSpacing = settings.lineSpacing,
+                            onLineSpacing = { vm.setLineSpacing(it) },
+                            margin = settings.marginDp,
+                            onMargin = { vm.setMargin(it) },
+                            onListen = {
+                                val item = flat.getOrNull(listState.firstVisibleItemIndex)
+                                onStartTts(item?.chapterIndex ?: 0,
+                                    (item as? FlatItem.Para)?.paraIndex ?: 0)
+                            },
+                        )
+                    }
                 }
             },
         ) { padding ->
@@ -426,6 +484,10 @@ fun ReaderScreen(
                                         )
                                     }
                                     if (item.text.isNotBlank() || item.image == null) {
+                                        val narratingHere = narration != null &&
+                                            narration.chapterIndex == item.chapterIndex &&
+                                            narration.paragraphIndex == item.paraIndex &&
+                                            narration.isSpeaking
                                         ParagraphText(
                                             item = item,
                                             colors = colors,
@@ -440,6 +502,11 @@ fun ReaderScreen(
                                             hasNote = note != null,
                                             searchActive = query.isNotBlank(),
                                             query = query,
+                                            // Palavra sendo narrada agora (offsets do parágrafo)
+                                            narrationWordStart =
+                                                if (narratingHere) narration.wordStart else -1,
+                                            narrationWordEnd =
+                                                if (narratingHere) narration.wordEnd else -1,
                                             onTap = {
                                                 tappedPara = item
                                                 barsVisible = true
@@ -623,33 +690,50 @@ private fun ParagraphText(
     hasNote: Boolean,
     searchActive: Boolean,
     query: String,
+    narrationWordStart: Int = -1,
+    narrationWordEnd: Int = -1,
     onTap: () -> Unit,
 ) {
     val baseModifier = Modifier
         .fillMaxWidth()
         .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }
 
-    val annotated = remember(item.text, query, searchActive, highlighted, colors) {
-        if (searchActive && query.isNotBlank() && item.text.contains(query, ignoreCase = true)) {
-            buildAnnotatedString {
-                var start = 0
+    val annotated = remember(
+        item.text, query, searchActive, highlighted, colors,
+        narrationWordStart, narrationWordEnd,
+    ) {
+        buildAnnotatedString {
+            append(item.text)
+
+            // Busca no documento (fundo amarelo)
+            if (searchActive && query.isNotBlank() && item.text.contains(query, ignoreCase = true)) {
                 val lower = item.text.lowercase()
                 val q = query.lowercase()
+                var start = 0
                 while (true) {
                     val idx = lower.indexOf(q, start)
-                    if (idx < 0) {
-                        append(item.text.substring(start))
-                        break
-                    }
-                    append(item.text.substring(start, idx))
-                    withStyle(SpanStyle(background = Color(0x66FFD54F))) {
-                        append(item.text.substring(idx, idx + q.length))
-                    }
+                    if (idx < 0) break
+                    addStyle(
+                        SpanStyle(background = Color(0x66FFD54F)),
+                        idx, idx + q.length,
+                    )
                     start = idx + q.length
                 }
             }
-        } else {
-            androidx.compose.ui.text.AnnotatedString(item.text)
+
+            // Palavra sendo narrada (destaque forte, por cima)
+            if (narrationWordStart in 0 until item.text.length &&
+                narrationWordEnd > narrationWordStart &&
+                narrationWordEnd <= item.text.length
+            ) {
+                addStyle(
+                    SpanStyle(
+                        background = Color(0xCCF5B942),
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    narrationWordStart, narrationWordEnd,
+                )
+            }
         }
     }
 
@@ -698,6 +782,74 @@ private fun ParagraphText(
                 contentDescription = "Com nota",
                 tint = Color(0xFFE5484D),
                 modifier = Modifier.align(Alignment.TopEnd).size(12.dp),
+            )
+        }
+    }
+}
+
+/** Barra de narração: progresso em frases + avançar/retroceder/pausar/parar. */
+@Composable
+private fun NarrationBar(
+    colors: ReaderColors,
+    playing: Boolean,
+    current: Int,
+    total: Int,
+    onSeek: (Int) -> Unit,
+    onTogglePlay: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onStop: () -> Unit,
+) {
+    // Durante o arraste guarda o alvo local; volta ao valor real ao soltar
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val sliderValue = dragging ?: current.toFloat()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.bg.copy(alpha = 0.97f))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    ) {
+        Slider(
+            value = sliderValue.coerceIn(0f, (total - 1).coerceAtLeast(0).toFloat()),
+            onValueChange = { dragging = it },
+            onValueChangeFinished = {
+                dragging?.let { onSeek(it.toInt().coerceIn(0, (total - 1).coerceAtLeast(0))) }
+                dragging = null
+            },
+            valueRange = 0f..(total - 1).coerceAtLeast(0).toFloat(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                IconButton(onClick = onPrev, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.SkipPrevious, contentDescription = "Frase anterior",
+                        tint = colors.fg)
+                }
+                IconButton(onClick = onTogglePlay, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (playing) "Pausar" else "Retomar",
+                        tint = colors.accent,
+                    )
+                }
+                IconButton(onClick = onNext, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.SkipNext, contentDescription = "Próxima frase",
+                        tint = colors.fg)
+                }
+                IconButton(onClick = onStop, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.Stop, contentDescription = "Parar narração",
+                        tint = colors.fg)
+                }
+            }
+            Text(
+                "Frase ${current + 1}/$total",
+                color = colors.fg,
+                style = MaterialTheme.typography.bodySmall,
             )
         }
     }
