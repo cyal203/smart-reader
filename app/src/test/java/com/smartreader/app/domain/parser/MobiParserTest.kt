@@ -4,6 +4,7 @@ import com.smartreader.app.domain.format.Format
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -45,10 +46,10 @@ class MobiParserTest {
         return buf.array()
     }
 
-    /** Registro 0: cabeçalho PalmDOC (compressão 0 = sem descompressão). */
+    /** Registro 0: cabeçalho PalmDOC (compressão 1 = sem descompressão). */
     private fun palmDocRecord(textLength: Int, textRecords: Int): ByteArray {
         val b = ByteBuffer.allocate(16).order(ByteOrder.BIG_ENDIAN)
-        b.putShort(0)              // compressão: nenhuma
+        b.putShort(1)              // compressão: nenhuma (spec MOBI: 1)
         b.putShort(0)              // unused
         b.putInt(textLength)       // tamanho do texto
         b.putShort(textRecords.toShort()) // records de texto
@@ -118,5 +119,30 @@ class MobiParserTest {
 
         assertTrue("texts=$texts", texts.any { it == "Primeiro parágrafo." })
         assertTrue(texts.any { it == "Segundo parágrafo." })
+    }
+
+    // ---- Vetores conhecidos do algoritmo PalmDOC (spec MOBI) ----
+
+    @Test
+    fun palmdocLiteraisEParesDeEspaco() {
+        // 0x48 0x69 = "Hi" (literais < 0x80); 0xC1 = espaço + 'A' (XOR 0x80)
+        val out = PalmdocDecoder.decompress(byteArrayOf(0x48, 0x69, 0xC1.toByte()))
+        assertEquals("Hi A", String(out, Charsets.ISO_8859_1))
+    }
+
+    @Test
+    fun palmdocRunDeLiterais() {
+        // 0x03 = run de 3 literais seguintes: 0x41 0x42 0x43 = "ABC"
+        val out = PalmdocDecoder.decompress(byteArrayOf(0x03, 0x41, 0x42, 0x43))
+        assertEquals("ABC", String(out, Charsets.ISO_8859_1))
+    }
+
+    @Test
+    fun palmdocBackReferenceDistancia1() {
+        // "Hi" + par 0x8008: distância=1, comprimento=3 → repete o último byte
+        val out = PalmdocDecoder.decompress(
+            byteArrayOf(0x48, 0x69, 0x80.toByte(), 0x08),
+        )
+        assertEquals("Hiiii", String(out, Charsets.ISO_8859_1))
     }
 }

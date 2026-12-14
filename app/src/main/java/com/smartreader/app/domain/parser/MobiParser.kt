@@ -82,13 +82,17 @@ class MobiParser : DocumentParser {
         fun u16(off: Int) = buf.getShort(rec0Start + off).toInt() and 0xFFFF
         fun u32(off: Int) = buf.getInt(rec0Start + off)
 
-        val compression = u16(0)   // 0=nenhuma, 1=PalmDOC, 2=HUFF/CDIC
+        // Tabela oficial da spec MOBI:
+        //   1 = sem compressão, 2 = PalmDOC (LZ77), 17480 = HUFF/CDIC
+        val compression = u16(0)
         val textLength = u32(4)
         val recordCount = u16(8)
         val encryption = u16(12)   // 0=sem cifra
 
         if (encryption != 0) throw ParserException("Arquivo MOBI cifrado não suportado")
-        if (compression == 2) throw ParserException("Compressão HUFF/CDIC não suportada")
+        if (compression !in setOf(1, 2, 17480)) {
+            throw ParserException("Compressão MOBI desconhecida ($compression)")
+        }
 
         // Cabeçalho MOBI (offset 16 do registro 0)
         var encoding = 1252 // cp1252 por padrão
@@ -134,6 +138,24 @@ class MobiParser : DocumentParser {
         }
 
         // Concatena e descomprime os registros de texto
+        // (1 = sem compressão, 2 = PalmDOC LZ77, 17480 = HUFF/CDIC)
+        val huffDecoder = if (compression == 17480) {
+            val huffIndex = if (mobiHeaderLen >= 0x74) u32(16 + 0x70) else 0
+            val huffCount = if (mobiHeaderLen >= 0x78) u32(16 + 0x74) else 0
+            if (huffIndex <= 0 || huffCount < 2 || huffIndex + huffCount > numRecords) {
+                throw ParserException("Registros HUFF/CDIC ausentes")
+            }
+            fun recordBytes(idx: Int): ByteArray {
+                val s = recordOffsets[idx]
+                val e = if (idx + 1 < recordOffsets.size) recordOffsets[idx + 1] else bytes.size
+                return bytes.copyOfRange(s, e)
+            }
+            HuffCdicDecoder(
+                recordBytes(huffIndex),
+                (1 until huffCount).map { recordBytes(huffIndex + it) },
+            )
+        } else null
+
         val chunks = mutableListOf<ByteArray>()
         val endRecord = minOf(recordCount, numRecords - 1)
         for (r in 1..endRecord) {
@@ -143,21 +165,31 @@ class MobiParser : DocumentParser {
             if (start >= end || end > bytes.size) continue
             val chunk = bytes.copyOfRange(start, end)
             chunks += when (compression) {
-                0 -> chunk
-                1 -> try {
+                1 -> chunk
+                2 -> try {
                     PalmdocDecoder.decompress(chunk)
                 } catch (e: Exception) {
                     throw ParserException("Falha na descompressão PalmDOC", e)
                 }
-                else -> chunk
+                else -> try {
+                    huffDecoder!!.unpack(chunk)
+                } catch (e: Exception) {
+                    throw ParserException("Falha na descompressão HUFF/CDIC", e)
+                }
             }
         }
 
         // Codificação: a do cabeçalho MOBI, mas se ela diz cp1252 e os
         // bytes são UTF-8 válido, usa UTF-8 (muitos geradores marcam errado).
         val allBytes = if (chunks.size == 1) chunks[0] else chunks.reduce { a, b -> a + b }
-        val charset = charsetFor(encoding).takeIf { encoding == 65001 || !isValidUtf8(allBytes) }
-            ?: Charsets.UTF_8
+        // O cabeçalho 65001 é confiável: bytes inválidos isolados viram
+        // U+FFFD (raros), enquanto Latin-1 destruiria TODOS os acentos.
+        // Só inverte quando o cabeçalho diz cp1252 e os bytes são UTF-8.
+        val charset = when {
+            encoding == 65001 -> Charsets.UTF_8
+            isValidUtf8(allBytes) -> Charsets.UTF_8
+            else -> charsetFor(encoding)
+        }
         val sb = StringBuilder()
         chunks.forEach { sb.append(String(it, charset)) }
 
@@ -278,9 +310,14 @@ class MobiParser : DocumentParser {
 }
 
 /**
- * Descompressor PalmDOC (algoritmo do SDK Palm / spec MOBI).
- * Tokens: byte < 0x80 literal; 0x09/0x0A/0x0D literal;
- * distance length pair; 0xC0..0xFF = par distância/literal acentuado.
+ * Descompressor PalmDOC (compressão 2), conforme a spec MOBI:
+ * - `00` → literal 0
+ * - `01..08` → run: o byte é a contagem n; copia os próximos n bytes
+ * - `09..7F` → literal
+ * - `80..BF` → back reference: este byte + o próximo formam um UInt16
+ *   big-endian; bits 13..3 = distância (1..2047), bits 2..0 = comprimento−3
+ *   (3..10 bytes); cópia byte a byte (pode sobrescrever a origem)
+ * - `C0..FF` → espaço (0x20) + (byte XOR 0x80)
  */
 object PalmdocDecoder {
     fun decompress(input: ByteArray): ByteArray {
@@ -290,26 +327,31 @@ object PalmdocDecoder {
         while (i < n) {
             val c = input[i].toInt() and 0xFF
             when {
-                c in 0x09..0x0A || c == 0x0D || c < 0x80 -> {
-                    out.add(input[i]); i++
+                c == 0x00 -> { out.add(0); i++ }
+                c in 0x01..0x08 -> {
+                    // Run de literals: copia os próximos n bytes
+                    val count = c
+                    i++
+                    repeat(count) {
+                        if (i < n) { out.add(input[i]); i++ }
+                    }
                 }
-                c in 0x80..0xBF && i + 1 < n -> {
-                    // 2 bytes: distância + comprimento
-                    val pair = ((c and 0x3F) shl 8) or (input[i + 1].toInt() and 0xFF)
-                    val distance = (pair shr 4) + 1
-                    val length = (pair and 0x0F) + 2
-                    copyFrom(out, distance, length)
+                c < 0x80 -> { out.add(input[i]); i++ }   // 09..7F
+                c in 0x80..0xBF -> {
+                    // Back reference de 2 bytes
+                    if (i + 1 >= n) break
+                    val v = (c shl 8) or (input[i + 1].toInt() and 0xFF)
+                    val distance = (v shr 3) and 0x7FF
+                    val length = (v and 0x07) + 3
                     i += 2
+                    copyFrom(out, distance.coerceAtLeast(1), length)
                 }
-                c >= 0xC0 && i + 1 < n -> {
-                    // 2 bytes: distância (6 bits) + dois caracteres literal
-                    val pair = ((c and 0x3F) shl 8) or (input[i + 1].toInt() and 0xFF)
-                    val distance = (pair shr 4) + 1
-                    copyFrom(out, distance, 1)
-                    out.add(((pair and 0x0F) + 0x30).toByte())
-                    i += 2
+                else -> {
+                    // C0..FF: espaço + caractere (XOR 0x80)
+                    out.add(0x20)
+                    out.add((c xor 0x80).toByte())
+                    i++
                 }
-                else -> { out.add(input[i]); i++ }
             }
         }
         return out.toByteArray()

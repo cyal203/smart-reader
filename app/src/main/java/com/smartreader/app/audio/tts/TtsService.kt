@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.smartreader.app.MainActivity
 import com.smartreader.app.R
@@ -39,6 +40,7 @@ import kotlin.math.min
 class TtsService : Service() {
 
     companion object {
+        const val TAG = "TtsService"
         const val CHANNEL_ID = "tts_channel"
         const val NOTIFICATION_ID = 42
 
@@ -102,6 +104,21 @@ class TtsService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Exigência do Android: após startForegroundService() o serviço DEVE
+        // chamar startForeground() imediatamente; sem isso o sistema lança
+        // ForegroundServiceDidNotStartInTimeException e derruba o app.
+        // A notificação é reescrita abaixo com o texto real da narração.
+        startForeground(
+            NOTIFICATION_ID,
+            buildNotification(
+                _currentText.value.take(80).ifBlank { "Preparando narração…" },
+                ongoing = true,
+            ),
+        )
+        Log.d(TAG, "onStartCommand action=${intent?.action} " +
+            "book=${intent?.getLongExtra(EXTRA_BOOK_ID, -1)} " +
+            "ch=${intent?.getIntExtra(EXTRA_CHAPTER, -1)} " +
+            "para=${intent?.getIntExtra(EXTRA_PARAGRAPH, -1)}")
         when (intent?.action) {
             ACTION_PAUSE -> {
                 paused = true
@@ -146,44 +163,54 @@ class TtsService : Service() {
         scope.launch {
             _playing.value = true
             paused = false
-            if (mode == "pdf") {
-                // PDF: narra a página atual via OCR
-                val page = chapter // no modo pdf o "chapter" carrega a página
-                val text = readPdfPage(page)
-                sentences = splitSentences(text).map {
-                    Sentence(page, 0, it, 0)
-                }
-                TtsSync.update(
-                    TtsSync.SyncState(
-                        bookId = bookId, mode = "pdf", pageIndex = page,
-                        sentenceText = sentences.firstOrNull()?.text ?: "",
-                        isSpeaking = true,
-                    )
-                )
-            } else {
-                val doc = withContextIO {
-                    val book = (application as SmartReaderApp).container.library.get(bookId)
-                    book?.let {
-                        val lib = (application as SmartReaderApp).container.library
-                        ParserRegistry.parseCached(
-                            bookId,
-                            File(lib.documentsDir, it.storagePath),
-                            com.smartreader.app.domain.format.Format.valueOf(it.format),
-                            lib.imagesDirFor(bookId),
-                        )
+            try {
+                if (mode == "pdf") {
+                    // PDF: narra a página atual via OCR
+                    val page = chapter // no modo pdf o "chapter" carrega a página
+                    val text = readPdfPage(page)
+                    sentences = splitSentences(text).map {
+                        Sentence(page, 0, it, 0)
                     }
+                    TtsSync.update(
+                        TtsSync.SyncState(
+                            bookId = bookId, mode = "pdf", pageIndex = page,
+                            sentenceText = sentences.firstOrNull()?.text ?: "",
+                            isSpeaking = true,
+                        )
+                    )
+                } else {
+                    val doc = withContextIO {
+                        val book = (application as SmartReaderApp).container.library.get(bookId)
+                        Log.d(TAG, "book=$book id=$bookId")
+                        book?.let {
+                            val lib = (application as SmartReaderApp).container.library
+                            ParserRegistry.parseCached(
+                                bookId,
+                                File(lib.documentsDir, it.storagePath),
+                                com.smartreader.app.domain.format.Format.valueOf(it.format),
+                                lib.imagesDirFor(bookId),
+                            )
+                        }
+                    }
+                    content = doc
+                    if (doc == null) {
+                        Log.w(TAG, "documento nulo (bookId=$bookId); encerrando")
+                        stopSelf()
+                        return@launch
+                    }
+                    sentences = buildSentences(doc)
                 }
-                content = doc
-                if (doc == null) {
-                    stopSelf()
-                    return@launch
-                }
-                sentences = buildSentences(doc)
+                Log.d(TAG, "sentences=${sentences.size} " +
+                    "chapters=${content?.chapters?.size}")
+                val startIdx = sentences.indexOfFirst {
+                    it.chapterIndex == chapter && it.paragraphIndex >= paragraph
+                }.let { if (it < 0) 0 else it }
+                goTo(startIdx)
+            } catch (e: Exception) {
+                Log.e(TAG, "falha ao iniciar narração", e)
+                _playing.value = false
+                stopSelf()
             }
-            val startIdx = sentences.indexOfFirst {
-                it.chapterIndex == chapter && it.paragraphIndex >= paragraph
-            }.let { if (it < 0) 0 else it }
-            goTo(startIdx)
         }
     }
 
@@ -268,6 +295,7 @@ class TtsService : Service() {
 
     private fun speakCurrent() {
         val s = sentences.getOrNull(index) ?: return
+        Log.d(TAG, "speak[$index/${sentences.size}]: ${s.text.take(60)}")
         _currentText.value = s.text
         TtsSync.update(
             TtsSync.SyncState(
@@ -339,6 +367,16 @@ class TtsService : Service() {
     }
 
     private fun updateNotification() {
+        val notification = buildNotification(
+            _currentText.value.take(80),
+            ongoing = _playing.value,
+        )
+        val mgr = getSystemService(NotificationManager::class.java)
+        mgr.notify(NOTIFICATION_ID, notification)
+        if (_playing.value) startForeground(NOTIFICATION_ID, notification)
+    }
+
+    private fun buildNotification(contentText: String, ongoing: Boolean): Notification {
         val open = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java),
@@ -361,20 +399,16 @@ class TtsService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher)
             .setContentTitle("Smart Reader — narração")
-            .setContentText(_currentText.value.take(80))
+            .setContentText(contentText)
             .setContentIntent(open)
-            .setOngoing(_playing.value)
+            .setOngoing(ongoing)
             .addAction(0, if (paused) "Retomar" else "Pausar", pausePi)
             .addAction(0, "Próxima", nextPi)
             .addAction(0, "Parar", stopPi)
             .build()
-
-        val mgr = getSystemService(NotificationManager::class.java)
-        mgr.notify(NOTIFICATION_ID, notification)
-        if (_playing.value) startForeground(NOTIFICATION_ID, notification)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

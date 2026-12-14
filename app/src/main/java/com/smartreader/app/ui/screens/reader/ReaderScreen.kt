@@ -6,9 +6,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -718,11 +721,19 @@ private fun ReaderControlsBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            // Em telas estreitas os 8 controles não cabem (o "Ouvir" era
+            // cortado pela borda); o scroll garante que tudo seja acessível.
+            .horizontalScroll(rememberScrollState())
             .background(colors.bg.copy(alpha = 0.97f))
             .padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // "Ouvir" em primeiro: em telas estreitas ele era o item cortado
+        // pela borda e a narração ficava inalcançável.
+        IconButton(onClick = onListen) {
+            Icon(Icons.Filled.GraphicEq, contentDescription = "Ouvir", tint = colors.accent)
+        }
         IconButton(onClick = { onFontSize((fontSize - 1).coerceAtLeast(12)) }) {
             Icon(Icons.Filled.FormatSize, contentDescription = "Diminuir fonte", tint = colors.fg)
         }
@@ -730,26 +741,35 @@ private fun ReaderControlsBar(
         IconButton(onClick = { onFontSize((fontSize + 1).coerceAtMost(30)) }) {
             Icon(Icons.Filled.FormatSize, contentDescription = "Aumentar fonte", tint = colors.fg)
         }
-        TextButton(onClick = onCycleTheme) {
+        TextButton(
+            onClick = onCycleTheme,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        ) {
             Text(
                 when (themeName) { "dark" -> "Escuro"; "sepia" -> "Sépia"; else -> "Claro" },
                 color = colors.fg,
             )
         }
-        TextButton(onClick = onCycleFont) {
+        TextButton(
+            onClick = onCycleFont,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        ) {
             Text(
                 when (fontFamily) { "sans" -> "Sans"; "monospace" -> "Mono"; else -> "Serif" },
                 color = colors.fg,
             )
         }
-        TextButton(onClick = { onLineSpacing(if (lineSpacing >= 2.0f) 1.2f else (lineSpacing + 0.3f)) }) {
+        TextButton(
+            onClick = { onLineSpacing(if (lineSpacing >= 2.0f) 1.2f else (lineSpacing + 0.3f)) },
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        ) {
             Text("Espaço", color = colors.fg)
         }
-        TextButton(onClick = { onMargin(if (margin >= 40) 8 else margin + 8) }) {
+        TextButton(
+            onClick = { onMargin(if (margin >= 40) 8 else margin + 8) },
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        ) {
             Text("Margem", color = colors.fg)
-        }
-        IconButton(onClick = onListen) {
-            Icon(Icons.Filled.GraphicEq, contentDescription = "Ouvir", tint = colors.accent)
         }
     }
 }

@@ -3,6 +3,30 @@
 Todas as datas no formato AAAA-MM-DD. O projeto segue SemVer
 (`versionName` no `app/build.gradle.kts`).
 
+## [1.0.3] — 2026-12-14
+
+### Corrigido
+- **Crash ao iniciar a narração** (`ForegroundServiceDidNotStartInTimeException`):
+  o serviço chamava `startForeground()` só depois de parsear o livro inteiro
+  e o sistema derrubava o app antes disso. Agora a notificação é publicada
+  imediatamente no `onStartCommand`, com o texto real atualizado em seguida;
+  falhas de parse caem em `try/catch` e encerram o serviço sem crashar.
+- **Notificações bloqueadas no Android 13+**: `POST_NOTIFICATIONS` estava
+  apenas no manifesto e nunca era pedida em runtime — sem isso o sistema
+  bloqueava a notificação da narração e da música (o serviço rodava " às
+  cegas", sem controles na barra de status). O pedido agora é feito na
+  primeira abertura.
+- **Botão "Ouvir" cortado pela borda**: a barra de controles do leitor não
+  cabia em telas estreitas (8 itens sem scroll) e o último — o "Ouvir" —
+  ficava fora da tela. A barra agora rola horizontalmente e o "Ouvir" passou
+  a ser o primeiro item, sempre acessível.
+
+### Verificado no emulador (Pixel 3a, API 34)
+- MOBI real (Overlord Vol. 15) importado, capa embutida extraída, texto
+  renderizado com acentos corretos, sem HTML cru.
+- Narração TTS em pt-BR: 6526 frases segmentadas, síntese Google
+  `pt-br-x-afs`, notificação com ações Pausar/Próxima/Parar funcionando.
+
 ## [1.0.2] — 2026-12-14
 
 ### Corrigido
