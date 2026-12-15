@@ -105,9 +105,13 @@ Acesse pelo leitor (ícone ondas) ou Detalhes.
 
 ## 11. Atualizações
 
-- O app verifica novas versões no GitHub Releases (Configurações → Verificar).
-- Se houver atualização: **Baixar** → o APK é baixado → o Android pede
-  confirmação para instalar. **Nada é instalado automaticamente.**
+- O app verifica novas versões ao abrir (Configurações → Atualizações) e
+  também manualmente (Configurações → Verificar).
+- Se houver atualização, um diálogo **Nova versão disponível** aparece com
+  as novidades da Release. Tocando em **Atualizar**, o APK é baixado pelo
+  DownloadManager (visível na barra de notificações) e, ao terminar, o
+  Android pede confirmação para instalar. **Nada é instalado
+  automaticamente.**
 
 ## 12. Privacidade
 

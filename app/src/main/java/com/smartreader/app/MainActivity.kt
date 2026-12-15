@@ -12,10 +12,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.smartreader.app.navigation.AppNavGraph
 import com.smartreader.app.ui.theme.SmartReaderTheme
+import com.smartreader.app.update.UpdateChecker
+import com.smartreader.app.update.UpdateDialog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -42,7 +52,7 @@ class MainActivity : ComponentActivity() {
             val app = application as SmartReaderApp
             app.container.settings.settings.first().let { s ->
                 if (s.updateCheckEnabled) {
-                    com.smartreader.app.update.UpdateChecker.check(this@MainActivity)
+                    UpdateChecker.check()
                 }
             }
         }
@@ -62,5 +72,34 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppRoot() {
+    val context = LocalContext.current
+    val updateState by UpdateChecker.state.collectAsStateWithLifecycle()
+    var pendingUpdate by remember { mutableStateOf<com.smartreader.app.update.AppUpdate?>(null) }
+
+    // Quando o download termina, abre o instalador do Android.
+    DisposableEffect(Unit) {
+        val receiver = UpdateChecker.registerInstallReceiver(context) { apk ->
+            UpdateChecker.install(context, apk)
+        }
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+
+    // Nova versão detectada na abertura → diálogo de atualização.
+    LaunchedEffect(updateState.update) {
+        val u = updateState.update
+        if (u != null && pendingUpdate == null) pendingUpdate = u
+    }
+
+    pendingUpdate?.let { update ->
+        UpdateDialog(
+            update = update,
+            onUpdate = {
+                UpdateChecker.download(context, update)
+                pendingUpdate = null
+            },
+            onDismiss = { pendingUpdate = null }
+        )
+    }
+
     AppNavGraph()
 }

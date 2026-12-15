@@ -22,7 +22,8 @@ O Smart Reader reúne leitura, organização e áudio em um só aplicativo:
 - **Leitura dinâmica**: destaque da frase e da palavra sendo falada, sincronizado
   em tempo real com a narração — inclusive em PDFs digitalizados (via OCR).
 - **Google Drive**: conecte sua conta e importe livros da nuvem.
-- **Atualizações via GitHub Releases**, respeitando o mecanismo de instalação do
+- **Atualizações via GitHub Releases** com diálogo automático ao abrir o app,
+  download pela notificação (DownloadManager) e o mecanismo de instalação do
   Android (o usuário confirma cada instalação; nada é instalado silenciosamente).
 - **Backup/restauração** local em JSON (progresso, favoritos, anotações e marca-páginas).
 

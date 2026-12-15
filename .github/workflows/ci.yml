@@ -77,19 +77,24 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Para assinar o release, configure os secrets:
-      # KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
-      - name: Montar APK (release assinado, se houver secrets)
+      # Assinatura do APK: usa o keystore guardado como segredo para que
+      # TODAS as versões (locais e do CI) tenham a MESMA assinatura — sem
+      # isso o Android recusa a atualização por cima da instalada.
+      # Segredo: ANDROID_KEYSTORE_B64 (debug.keystore local em base64).
+      - name: Decodificar keystore
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
-          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > release.keystore
-            ./gradlew :app:assembleRelease -PRELEASE_STORE_FILE=release.keystore \
-              -PRELEASE_STORE_PASSWORD="${{ secrets.KEYSTORE_PASSWORD }}" \
-              -PRELEASE_KEY_ALIAS="${{ secrets.KEY_ALIAS }}" \
-              -PRELEASE_KEY_PASSWORD="${{ secrets.KEY_PASSWORD }}"
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            echo "Keystore decodificado."
           else
-            ./gradlew :app:assembleRelease
+            echo "Segredo ausente: o APK sai com a assinatura debug do runner."
           fi
+
+      - name: Montar APK (release)
+        run: ./gradlew :app:assembleRelease --stacktrace
 
       - name: Publicar no GitHub Release
         uses: softprops/action-gh-release@v2

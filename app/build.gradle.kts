@@ -15,8 +15,8 @@ android {
         applicationId = "com.smartreader.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.0.4"
+        versionCode = 6
+        versionName = "1.0.5"
 
         // Repositório PÚBLICO usado para verificar atualizações (GitHub Releases).
         // Formato "owner/repo" — troque após criar o repositório no GitHub.

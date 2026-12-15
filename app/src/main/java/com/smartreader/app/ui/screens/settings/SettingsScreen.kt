@@ -246,7 +246,7 @@ fun SettingsScreen(
                         }
                     }
                     TextButton(
-                        onClick = { UpdateChecker.check(context, force = true) },
+                        onClick = { UpdateChecker.check(force = true) },
                         enabled = !updateState.checking,
                     ) { Text("Verificar") }
                 }
@@ -262,7 +262,9 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         TextButton(
-                            onClick = { UpdateChecker.downloadAndInstall(context) }
+                            onClick = {
+                                updateState.update?.let { UpdateChecker.download(context, it) }
+                            }
                         ) { Text("Baixar") }
                     }
                 }

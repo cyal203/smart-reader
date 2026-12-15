@@ -49,25 +49,29 @@ redistribuídas com o app):
    ```
 6. Reinstale o app e toque em **Drive → Conectar**.
 
-## Assinar o release (opcional)
+## Assinatura do release (importante para atualizações)
 
-Para publicar no GitHub Releases:
+Para que o Android aceite **atualizar por cima** da versão instalada, todas
+as builds (locais e do CI) precisam ter a **mesma assinatura**. O projeto
+usa o `debug.keystore` local como assinatura única:
 
-```powershell
-keytool -genkeypair -v -keystore release.keystore -alias smartreader `
-  -keyalg RSA -keysize 2048 -validity 10000
-```
-
-Depois, crie `keystore.properties` na raiz do projeto:
-
-```properties
-storeFile=C:/caminho/release.keystore
-storePassword=SUA_SENHA
-keyAlias=smartreader
-keyPassword=SUA_SENHA
-```
-
-O `build.gradle.kts` já lê esse arquivo quando presente e assina o release.
+1. O CI lê o segredo **`ANDROID_KEYSTORE_B64`** (o `debug.keystore` em
+   base64) e assina o release com ele — já está configurado em
+   `cyal203/smart-reader`. Para renovar:
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore")) |
+     gh secret set ANDROID_KEYSTORE_B64 --repo cyal203/smart-reader
+   ```
+2. Build local de release usa o mesmo keystore automaticamente (assinatura
+   debug), ou um próprio via `keystore.properties` na raiz:
+   ```properties
+   storeFile=C:/caminho/release.keystore
+   storePassword=SUA_SENHA
+   keyAlias=smartreader
+   keyPassword=SUA_SENHA
+   ```
+   **Atenção**: se o `keystore.properties` apontar para outro keystore, o
+   APK local terá assinatura diferente da do CI e as atualizações falharão.
 
 ## Build a partir do código
 

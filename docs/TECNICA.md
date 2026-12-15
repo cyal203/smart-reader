@@ -165,6 +165,8 @@ Android; `REQUEST_INSTALL_PACKAGES`).
   · KSP 2.3.15 · Room 2.8.5 · JDK 17 (`jvmTarget` via `compilerOptions`).
 - `local.properties` com `sdk.dir` (não versionado).
 - GitHub Actions (`.github/workflows/ci.yml`): testes → APK debug → release
-  em tag `v*` (assina com secrets `KEYSTORE_*` quando disponíveis).
+  em tag `v*` (assina com o segredo `ANDROID_KEYSTORE_B64` — o
+  `debug.keystore` local em base64 — para todas as builds terem a mesma
+  assinatura e as atualizações serem aceitas pelo Android).
 - Testes: `FormatDetectorTest` (10), `TxtParserTest` (7), `SemverTest` (5)
   — 22 testes unitários.

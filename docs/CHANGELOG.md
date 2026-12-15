@@ -3,6 +3,36 @@
 Todas as datas no formato AAAA-MM-DD. O projeto segue SemVer
 (`versionName` no `app/build.gradle.kts`).
 
+## [1.0.5] — 2026-12-14
+
+### Corrigido
+- **Atualização baixava mas não atualizava a versão**: o APK de cada Release
+  era assinado com a chave de debug **efêmera** gerada no runner do GitHub
+  Actions (uma diferente por build) — o Android recusa instalar um APK por
+  cima de outro com assinatura diferente. O CI agora usa o segredo
+  `ANDROID_KEYSTORE_B64` (o `debug.keystore` local, igual ao App Amigo
+  Secreto), garantindo a MESMA assinatura em todas as versões; o workflow
+  também foi corrigido para exportar `ANDROID_KEYSTORE_PATH` (as flags
+  `-PRELEASE_STORE_FILE` antigas nunca eram lidas pelo `build.gradle.kts`).
+- **Download da atualização frágil**: o APK era baixado em `cacheDir` dentro
+  do processo — se o app fosse para segundo plano o download morria. Agora
+  usa o `DownloadManager` do Android (barra de notificações, sobrevive à
+  morte do processo) e um `BroadcastReceiver` abre o instalador ao concluir,
+  exatamente como no App Amigo Secreto.
+
+### Adicionado
+- **Diálogo automático de atualização**: ao abrir o app, se houver versão
+  mais nova aparece o diálogo "Nova versão disponível" com as novidades da
+  Release e os botões **Atualizar** / **Agora não**.
+- **Fallback Atom na verificação**: se a API JSON do GitHub responder
+  403/429 (cota de 60 req/hora por IP), o app consulta o feed
+  `releases.atom`, que não tem limite — várias redes/celulares não esgotam
+  a cota.
+
+### Verificado no emulador (Pixel 3a, API 34)
+- Build 1.0.4 (código novo) instalada → detectada a Release 1.0.5 →
+  download via notificação → instalador → versão atualizada para 1.0.5.
+
 ## [1.0.4] — 2026-12-14
 
 ### Corrigido
