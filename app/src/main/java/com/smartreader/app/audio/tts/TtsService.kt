@@ -55,6 +55,12 @@ class TtsService : Service() {
         const val EXTRA_MODE = "mode" // "text" | "pdf"
         const val EXTRA_CHAPTER = "chapter"
         const val EXTRA_PARAGRAPH = "paragraph"
+        /**
+         * Offset (chars) da palavra de onde narrar dentro do parágrafo.
+         * A presença do extra (mesmo com 0) marca um pedido de posição
+         * explícita — diferente da retomada da notificação, sem extras.
+         */
+        const val EXTRA_CHAR_OFFSET = "charOffset"
         const val EXTRA_PAGE = "page"
         const val EXTRA_INDEX = "index" // frase alvo do SEEK
 
@@ -138,7 +144,11 @@ class TtsService : Service() {
             ACTION_NEXT -> goTo(index + 1)
             ACTION_PREV -> goTo(max(0, index - 1))
             ACTION_SEEK -> goTo(intent.getIntExtra(EXTRA_INDEX, index))
-            ACTION_PLAY -> if (sentences.isNotEmpty() && content != null) {
+            ACTION_PLAY -> if (intent?.hasExtra(EXTRA_CHAR_OFFSET) == true) {
+                // Posição explícita (toque em palavra / botão "Ouvir"):
+                // (re)inicia a narração do ponto pedido, mesmo que já esteja falando
+                startFromIntent(intent)
+            } else if (sentences.isNotEmpty() && content != null) {
                 // Retomar narração já iniciada
                 paused = false
                 _playing.value = true
@@ -159,14 +169,15 @@ class TtsService : Service() {
         mode = intent?.getStringExtra(EXTRA_MODE) ?: "text"
         val chapter = intent?.getIntExtra(EXTRA_CHAPTER, 0) ?: 0
         val paragraph = intent?.getIntExtra(EXTRA_PARAGRAPH, 0) ?: 0
+        val charOffset = intent?.getIntExtra(EXTRA_CHAR_OFFSET, 0) ?: 0
         if (bookId <= 0) {
             stopSelf()
             return
         }
-        startReading(chapter, paragraph)
+        startReading(chapter, paragraph, charOffset)
     }
 
-    private fun startReading(chapter: Int, paragraph: Int) {
+    private fun startReading(chapter: Int, paragraph: Int, charOffset: Int = 0) {
         scope.launch {
             _playing.value = true
             paused = false
@@ -209,9 +220,29 @@ class TtsService : Service() {
                 }
                 Log.d(TAG, "sentences=${sentences.size} " +
                     "chapters=${content?.chapters?.size}")
-                val startIdx = sentences.indexOfFirst {
-                    it.chapterIndex == chapter && it.paragraphIndex >= paragraph
-                }.let { if (it < 0) 0 else it }
+                val spans = sentences.map {
+                    TtsStart.Span(it.chapterIndex, it.paragraphIndex, it.offsetInPara, it.text.length)
+                }
+                val startIdx = TtsStart.startIndexFor(chapter, paragraph, charOffset, spans)
+                // Recorta a primeira frase para a narração começar exatamente
+                // na palavra tocada (o resto do parágrafo segue normalmente).
+                if (charOffset > 0) {
+                    val s = sentences.getOrNull(startIdx)
+                    if (s != null && s.chapterIndex == chapter && s.paragraphIndex == paragraph) {
+                        val rel = charOffset - s.offsetInPara
+                        if (rel in 1 until s.text.length) {
+                            val wordStart = TtsStart.wordStartIn(s.text, rel)
+                            if (wordStart in 1 until s.text.length) {
+                                val updated = sentences.toMutableList()
+                                updated[startIdx] = s.copy(
+                                    text = s.text.substring(wordStart),
+                                    offsetInPara = s.offsetInPara + wordStart,
+                                )
+                                sentences = updated
+                            }
+                        }
+                    }
+                }
                 goTo(startIdx)
             } catch (e: Exception) {
                 Log.e(TAG, "falha ao iniciar narração", e)

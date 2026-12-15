@@ -88,6 +88,7 @@ import com.smartreader.app.domain.parser.DocumentContent
 import com.smartreader.app.domain.parser.ParserRegistry
 import com.smartreader.app.domain.parser.Position
 import com.smartreader.app.audio.tts.TtsService
+import com.smartreader.app.audio.tts.TtsStart
 import com.smartreader.app.audio.tts.TtsSync
 import com.smartreader.app.ui.LibraryViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -138,7 +139,7 @@ fun ReaderScreen(
     onBack: () -> Unit,
     onOpenAnnotations: () -> Unit,
     onOpenDynamic: () -> Unit,
-    onStartTts: (chapterIndex: Int, paraIndex: Int) -> Unit,
+    onStartTts: (chapterIndex: Int, paraIndex: Int, charOffset: Int) -> Unit,
 ) {
     val book by vm.library.observeById(bookId).collectAsState(initial = null)
     val settings by vm.settings.settings.collectAsState(
@@ -239,6 +240,8 @@ fun ReaderScreen(
     var hitIndex by remember { mutableIntStateOf(0) }
     // Anotação do parágrafo tocado
     var tappedPara by remember { mutableStateOf<FlatItem.Para?>(null) }
+    // Offset (chars) da palavra tocada dentro do parágrafo (para narrar dali)
+    var tappedWordOffset by remember { mutableIntStateOf(-1) }
     var showNoteDialog by remember { mutableStateOf(false) }
     var noteText by remember { mutableStateOf("") }
     // Marca-página (persistida)
@@ -441,7 +444,7 @@ fun ReaderScreen(
                             onListen = {
                                 val item = flat.getOrNull(listState.firstVisibleItemIndex)
                                 onStartTts(item?.chapterIndex ?: 0,
-                                    (item as? FlatItem.Para)?.paraIndex ?: 0)
+                                    (item as? FlatItem.Para)?.paraIndex ?: 0, 0)
                             },
                         )
                     }
@@ -507,8 +510,9 @@ fun ReaderScreen(
                                                 if (narratingHere) narration.wordStart else -1,
                                             narrationWordEnd =
                                                 if (narratingHere) narration.wordEnd else -1,
-                                            onTap = {
+                                            onTap = { charOffset ->
                                                 tappedPara = item
+                                                tappedWordOffset = charOffset
                                                 barsVisible = true
                                             },
                                         )
@@ -590,8 +594,12 @@ fun ReaderScreen(
     // ---- Diálogo de anotação do parágrafo ----
     val tapped = tappedPara
     if (tapped != null) {
+        // Palavra exata onde o usuário tocou (para começar a narração ali)
+        val tappedWord = remember(tapped, tappedWordOffset) {
+            if (tappedWordOffset >= 0) TtsStart.wordAt(tapped.text, tappedWordOffset) else ""
+        }
         AlertDialog(
-            onDismissRequest = { tappedPara = null; showNoteDialog = false },
+            onDismissRequest = { tappedPara = null; tappedWordOffset = -1; showNoteDialog = false },
             title = { Text("Parágrafo") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -601,6 +609,13 @@ fun ReaderScreen(
                         maxLines = 8,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (tappedWord.isNotBlank()) {
+                        Text(
+                            "Narração começa em: “$tappedWord”",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.accent,
+                        )
+                    }
                     if (showNoteDialog) {
                         OutlinedTextField(
                             value = noteText,
@@ -608,37 +623,48 @@ fun ReaderScreen(
                             label = { Text("Sua nota") },
                         )
                     }
-                }
-            },
-            confirmButton = {
-                Row {
-                    TextButton(onClick = {
-                        vm.toggleHighlight(
-                            bookId,
-                            Position.of(tapped.chapterIndex, tapped.paraIndex),
-                            tapped.text,
-                        )
-                        tappedPara = null
-                    }) { Text("Destacar") }
-                    TextButton(onClick = {
-                        if (showNoteDialog) {
-                            vm.addNote(
+                    Row {
+                        TextButton(onClick = {
+                            vm.toggleHighlight(
                                 bookId,
                                 Position.of(tapped.chapterIndex, tapped.paraIndex),
                                 tapped.text,
-                                noteText,
                             )
-                            noteText = ""
-                            showNoteDialog = false
                             tappedPara = null
-                        } else {
-                            showNoteDialog = true
-                        }
-                    }) { Text(if (showNoteDialog) "Salvar nota" else "Anotar") }
+                            tappedWordOffset = -1
+                        }) { Text("Destacar") }
+                        TextButton(onClick = {
+                            if (showNoteDialog) {
+                                vm.addNote(
+                                    bookId,
+                                    Position.of(tapped.chapterIndex, tapped.paraIndex),
+                                    tapped.text,
+                                    noteText,
+                                )
+                                noteText = ""
+                                showNoteDialog = false
+                                tappedPara = null
+                                tappedWordOffset = -1
+                            } else {
+                                showNoteDialog = true
+                            }
+                        }) { Text(if (showNoteDialog) "Salvar nota" else "Anotar") }
+                    }
                 }
             },
+            confirmButton = {
+                TextButton(onClick = {
+                    val t = tapped
+                    val offset = tappedWordOffset
+                    tappedPara = null
+                    tappedWordOffset = -1
+                    if (t != null && offset >= 0) {
+                        onStartTts(t.chapterIndex, t.paraIndex, offset)
+                    }
+                }) { Text("Narrar daqui") }
+            },
             dismissButton = {
-                TextButton(onClick = { tappedPara = null; showNoteDialog = false }) {
+                TextButton(onClick = { tappedPara = null; tappedWordOffset = -1; showNoteDialog = false }) {
                     Text("Fechar")
                 }
             },
@@ -692,11 +718,11 @@ private fun ParagraphText(
     query: String,
     narrationWordStart: Int = -1,
     narrationWordEnd: Int = -1,
-    onTap: () -> Unit,
+    onTap: (charOffset: Int) -> Unit,
 ) {
-    val baseModifier = Modifier
-        .fillMaxWidth()
-        .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }
+    val baseModifier = Modifier.fillMaxWidth()
+    // Layout do texto: usado para converter o ponto tocado no offset exato do char
+    var layoutResult by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
 
     val annotated = remember(
         item.text, query, searchActive, highlighted, colors,
@@ -774,7 +800,17 @@ private fun ParagraphText(
             text = annotated,
             style = style,
             lineHeight = (fontSize * lineSpacing).sp,
-            modifier = Modifier.fillMaxWidth(),
+            onTextLayout = { layoutResult = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                // Taps no próprio texto: converte o ponto na palavra exata
+                .pointerInput(item.text) {
+                    detectTapGestures(onTap = { pos ->
+                        val r = layoutResult
+                        val raw = r?.getOffsetForPosition(pos)?.coerceIn(0, item.text.length) ?: 0
+                        onTap(TtsStart.wordStartIn(item.text, raw))
+                    })
+                },
         )
         if (hasNote) {
             Icon(

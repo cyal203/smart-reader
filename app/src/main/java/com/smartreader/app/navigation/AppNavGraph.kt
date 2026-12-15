@@ -191,7 +191,7 @@ fun AppNavGraph() {
                     onBack = { nav.popBackStack() },
                     onOpenAnnotations = { nav.navigate(Routes.annotations(bookId)) },
                     onOpenDynamic = { nav.navigate(Routes.dynamic(bookId)) },
-                    onStartTts = { chapter, para ->
+                    onStartTts = { chapter, para, charOffset ->
                         appContext.startForegroundService(
                             android.content.Intent(appContext, com.smartreader.app.audio.tts.TtsService::class.java)
                                 .setAction(com.smartreader.app.audio.tts.TtsService.ACTION_PLAY)
@@ -199,6 +199,7 @@ fun AppNavGraph() {
                                 .putExtra(com.smartreader.app.audio.tts.TtsService.EXTRA_MODE, "text")
                                 .putExtra(com.smartreader.app.audio.tts.TtsService.EXTRA_CHAPTER, chapter)
                                 .putExtra(com.smartreader.app.audio.tts.TtsService.EXTRA_PARAGRAPH, para)
+                                .putExtra(com.smartreader.app.audio.tts.TtsService.EXTRA_CHAR_OFFSET, charOffset)
                         )
                         vm.recordEvent(bookId, "TTS")
                     },
@@ -221,6 +222,7 @@ fun AppNavGraph() {
                                 .putExtra(com.smartreader.app.audio.tts.TtsService.EXTRA_BOOK_ID, bookId)
                                 .putExtra(com.smartreader.app.audio.tts.TtsService.EXTRA_MODE, "pdf")
                                 .putExtra(com.smartreader.app.audio.tts.TtsService.EXTRA_CHAPTER, page)
+                                .putExtra(com.smartreader.app.audio.tts.TtsService.EXTRA_CHAR_OFFSET, 0)
                         )
                         vm.recordEvent(bookId, "TTS")
                     },
@@ -237,7 +239,7 @@ fun AppNavGraph() {
                     onBack = { nav.popBackStack() },
                     onOpenAnnotations = { nav.navigate(Routes.annotations(bookId)) },
                     onOpenDynamic = { nav.navigate(Routes.dynamic(bookId)) },
-                    onStartTts = { _, _ -> vm.recordEvent(bookId, "TTS") },
+                    onStartTts = { _, _, _ -> vm.recordEvent(bookId, "TTS") },
                 )
             }
             composable(

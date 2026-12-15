@@ -3,6 +3,26 @@
 Todas as datas no formato AAAA-MM-DD. O projeto segue SemVer
 (`versionName` no `app/build.gradle.kts`).
 
+## [1.0.6] — 2026-12-14
+
+### Adicionado
+- **Narração a partir da palavra tocada**: ao tocar em um parágrafo do
+  leitor, o diálogo agora mostra a palavra exata detectada
+  ("Narração começa em: “…”") e o botão **Narrar daqui** — a narração
+  inicia justamente naquela palavra (a primeira frase é recortada no
+  ponto tocado) e continua normalmente. Funciona tanto com a narração
+  parada quanto em andamento (salta para a nova palavra na hora).
+- Novas funções puras `TtsStart` (`wordStartIn`, `wordAt`,
+  `startIndexFor`) com 15 testes de unidade cobrindo offsets, palavras
+  com acento e seleção da frase inicial.
+
+### Verificado no emulador (Pixel 3a, API 34)
+- Toque na palavra "estranha" → diálogo → **Narrar daqui** →
+  `speak[3282]: estranha escultura de madeira…` (início exato) e barra
+  "Frase 3283/6526".
+- Com narração já rodando, toque em "entraram" → salto imediato:
+  `speak[3294]: entraram primeiro no「Gate」.` e avanço normal.
+
 ## [1.0.5] — 2026-12-14
 
 ### Corrigido

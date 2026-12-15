@@ -27,7 +27,7 @@ MainActivity (single-activity, edge-to-edge)
 | Domínio | `domain.parser` | `ParserRegistry` (cache LRU) + parsers por formato |
 | Domínio | `domain.pdf` | `PdfEngine` (PdfRenderer + OCR ML Kit) |
 | Domínio | `domain.update` | `UpdateChecker` (GitHub Releases, semver) |
-| Áudio | `audio.tts` | `TtsManager`, `TtsService` (foreground), `TtsSync` (barramento de sincronização) |
+| Áudio | `audio.tts` | `TtsManager`, `TtsService` (foreground), `TtsSync` (barramento de sincronização), `TtsStart` (início exato na palavra tocada) |
 | Áudio | `audio.music` | `MusicService` (Media3/ExoPlayer, foreground), `MusicController` |
 | UI | `ui` | `LibraryViewModel` (compartilhado pela Activity), componentes, telas |
 | Navegação | `navigation` | `Routes` (tipos de rota + builders), `AppNavGraph` |
@@ -106,7 +106,15 @@ global.
 - `TtsService`: serviço foreground (`foregroundServiceType="mediaPlayback"`),
   notificação com ações (pausar/próxima/parar), divide o documento em frases
   (`splitSentences` respeitando pontuação PT-BR e abreviações) e avança
-  automaticamente; no modo PDF avança de página via OCR.
+  automaticamente; no modo PDF avança de página via OCR. Aceita
+  `EXTRA_CHAR_OFFSET` para iniciar em uma posição exata: a presença do
+  extra marca pedido de posição explícita (toque em palavra / botão
+  "Ouvir"), distinto da retomada da notificação (sem extras).
+- `TtsStart`: regras puras e testadas (15 testes) para o início exato —
+  `wordStartIn`/`wordAt` resolvem a palavra tocada (offset do char) e
+  `startIndexFor` escolhe a frase inicial; a primeira frase é recortada
+  para a fala começar na palavra desejada, mantendo os offsets de
+  destaque corretos (`offsetInPara` ajustado).
 - `TtsSync`: `StateFlow<SyncState?>` compartilhado no processo — alimenta o
   destaque da leitura dinâmica.
 

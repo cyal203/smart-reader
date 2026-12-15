@@ -34,7 +34,8 @@
 - **Pesquisa** (lupa): encontra termos no documento com navegação
   anterior/próximo.
 - **Marcador** salva a posição atual (ver em Detalhes → Anotações).
-- **Toque em um parágrafo** → **Destacar** (marca-texto) ou **Anotar**.
+- **Toque em um parágrafo** → **Destacar** (marca-texto), **Anotar** ou
+  **Narrar daqui** (a narração começa exatamente na palavra tocada).
 - A posição de leitura é salva automaticamente; reabrir retoma de onde parou.
 
 ## 3. Leitor de PDF
@@ -49,6 +50,11 @@
 ## 4. Narração (TTS)
 
 - No leitor, toque no ícone **ondas** (ou Leitura dinâmica → ▶).
+- **Narração a partir de uma palavra**: toque em qualquer palavra do
+  texto e escolha **Narrar daqui** — a leitura em voz alta começa
+  naquela palavra (mesmo com a narração já em andamento, ela salta
+  para o ponto tocado). O diálogo também mostra qual palavra foi
+  detectada.
 - A narração corre em serviço de primeiro plano: notificação com
   **Pausar/Retomar, Próxima, Parar** — funciona com a tela bloqueada.
 - Velocidade: 0.5x a 3.0x (por livro em Detalhes, ou global em Configurações).
