@@ -49,7 +49,9 @@
 
 ## 4. Narração (TTS)
 
-- No leitor, toque no ícone **ondas** (ou Leitura dinâmica → ▶).
+- No leitor, toque no ícone **ondas** para ouvir (ou Leitura dinâmica → ▶).
+  Se a narração já estiver ativa, o botão alterna **pausar/retomar** (sem
+  perder a posição).
 - **Narração a partir de uma palavra**: toque em qualquer palavra do
   texto e escolha **Narrar daqui** — a leitura em voz alta começa
   naquela palavra (mesmo com a narração já em andamento, ela salta

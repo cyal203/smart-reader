@@ -3,6 +3,29 @@
 Todas as datas no formato AAAA-MM-DD. O projeto segue SemVer
 (`versionName` no `app/build.gradle.kts`).
 
+## [1.0.7] — 2026-12-16
+
+### Corrigido
+- **Botão "Ouvir" reiniciava a narração**: ao tocar "Ouvir" com a narração
+  já ativa, a leitura voltava ao início do parágrafo visível em vez de
+  retomar. Agora "Ouvir" alterna pausar/retomar quando a narração está
+  ativa no livro; iniciar em um ponto explícito fica a cargo de **Narrar
+  daqui** (toque na palavra) ou de "Ouvir" quando não há narração ativa.
+  (A retomada pela notificação/barra já funcionava e continua igual.)
+- **Toque no recuo de listas** não abria o diálogo do parágrafo — a
+  detecção de toque passou a cobrir a área inteira do parágrafo (incluindo
+  o recuo de itens de lista), mantendo o mapeamento exato da palavra.
+- **Palavras com hífen/apóstrofo** (ex.: "Meia-Elfa") agora são
+  reconhecidas como uma palavra só ao tocar; toque em espaço/pontuação
+  seleciona a palavra seguinte (mais natural).
+
+### Técnico
+- `EXTRA_EXPLICIT_START` separa início explícito (toque/"Ouvir") da
+  retomada (notificação) no `TtsService`.
+- `TtsStart.trimToWord` extraído e coberto por testes (recorte da 1ª
+  frase preservando `offsetInPara`).
+- 21 testes em `TtsStartTest` (50 no total).
+
 ## [1.0.6] — 2026-12-14
 
 ### Adicionado

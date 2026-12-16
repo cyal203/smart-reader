@@ -57,10 +57,14 @@ class TtsService : Service() {
         const val EXTRA_PARAGRAPH = "paragraph"
         /**
          * Offset (chars) da palavra de onde narrar dentro do parágrafo.
-         * A presença do extra (mesmo com 0) marca um pedido de posição
-         * explícita — diferente da retomada da notificação, sem extras.
          */
         const val EXTRA_CHAR_OFFSET = "charOffset"
+        /**
+         * Marca um início explícito de narração (toque em palavra / botão
+         * "Ouvir"), distinto da retomada da notificação (ACTION_PLAY sem
+         * este extra), que apenas continua de onde parou.
+         */
+        const val EXTRA_EXPLICIT_START = "explicitStart"
         const val EXTRA_PAGE = "page"
         const val EXTRA_INDEX = "index" // frase alvo do SEEK
 
@@ -144,12 +148,12 @@ class TtsService : Service() {
             ACTION_NEXT -> goTo(index + 1)
             ACTION_PREV -> goTo(max(0, index - 1))
             ACTION_SEEK -> goTo(intent.getIntExtra(EXTRA_INDEX, index))
-            ACTION_PLAY -> if (intent?.hasExtra(EXTRA_CHAR_OFFSET) == true) {
+            ACTION_PLAY -> if (intent?.getBooleanExtra(EXTRA_EXPLICIT_START, false) == true) {
                 // Posição explícita (toque em palavra / botão "Ouvir"):
                 // (re)inicia a narração do ponto pedido, mesmo que já esteja falando
                 startFromIntent(intent)
             } else if (sentences.isNotEmpty() && content != null) {
-                // Retomar narração já iniciada
+                // Retomar narração já iniciada (notificação/barra, sem extras)
                 paused = false
                 _playing.value = true
                 speakCurrent()
@@ -230,16 +234,14 @@ class TtsService : Service() {
                     val s = sentences.getOrNull(startIdx)
                     if (s != null && s.chapterIndex == chapter && s.paragraphIndex == paragraph) {
                         val rel = charOffset - s.offsetInPara
-                        if (rel in 1 until s.text.length) {
-                            val wordStart = TtsStart.wordStartIn(s.text, rel)
-                            if (wordStart in 1 until s.text.length) {
-                                val updated = sentences.toMutableList()
-                                updated[startIdx] = s.copy(
-                                    text = s.text.substring(wordStart),
-                                    offsetInPara = s.offsetInPara + wordStart,
-                                )
-                                sentences = updated
-                            }
+                        val trimmed = TtsStart.trimToWord(s.text, s.offsetInPara, rel)
+                        if (trimmed != null) {
+                            val updated = sentences.toMutableList()
+                            updated[startIdx] = s.copy(
+                                text = trimmed.text,
+                                offsetInPara = trimmed.offsetInPara,
+                            )
+                            sentences = updated
                         }
                     }
                 }

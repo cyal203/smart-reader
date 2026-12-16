@@ -73,6 +73,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
@@ -442,9 +444,20 @@ fun ReaderScreen(
                             margin = settings.marginDp,
                             onMargin = { vm.setMargin(it) },
                             onListen = {
-                                val item = flat.getOrNull(listState.firstVisibleItemIndex)
-                                onStartTts(item?.chapterIndex ?: 0,
-                                    (item as? FlatItem.Para)?.paraIndex ?: 0, 0)
+                                val narratingThisBook = narration != null
+                                if (narratingThisBook) {
+                                    // Narração ativa neste livro: alterna pausar/retomar
+                                    // (o botão "Narrar daqui" no toque de palavra faz o salto explícito).
+                                    if (ttsPlaying) TtsService.pause(context)
+                                    else TtsService.resume(context)
+                                } else {
+                                    val item = flat.getOrNull(listState.firstVisibleItemIndex)
+                                    onStartTts(
+                                        item?.chapterIndex ?: 0,
+                                        (item as? FlatItem.Para)?.paraIndex ?: 0,
+                                        0,
+                                    )
+                                }
                             },
                         )
                     }
@@ -723,6 +736,7 @@ private fun ParagraphText(
     val baseModifier = Modifier.fillMaxWidth()
     // Layout do texto: usado para converter o ponto tocado no offset exato do char
     var layoutResult by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    var textTopLeft by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
 
     val annotated = remember(
         item.text, query, searchActive, highlighted, colors,
@@ -794,6 +808,19 @@ private fun ParagraphText(
     Box(
         modifier = baseModifier
             .then(if (bg != Color.Transparent) Modifier.background(bg, RoundedCornerShape(4.dp)) else Modifier)
+            // Taps em toda a área do parágrafo (inclui recuo de listas).
+            .pointerInput(item.text) {
+                detectTapGestures(onTap = { pos ->
+                    val r = layoutResult
+                    val local = pos - textTopLeft
+                    val raw = if (r != null) {
+                        r.getOffsetForPosition(local).coerceIn(0, item.text.length)
+                    } else {
+                        0
+                    }
+                    onTap(TtsStart.wordStartIn(item.text, raw))
+                })
+            }
             .padding(start = indent),
     ) {
         Text(
@@ -803,14 +830,7 @@ private fun ParagraphText(
             onTextLayout = { layoutResult = it },
             modifier = Modifier
                 .fillMaxWidth()
-                // Taps no próprio texto: converte o ponto na palavra exata
-                .pointerInput(item.text) {
-                    detectTapGestures(onTap = { pos ->
-                        val r = layoutResult
-                        val raw = r?.getOffsetForPosition(pos)?.coerceIn(0, item.text.length) ?: 0
-                        onTap(TtsStart.wordStartIn(item.text, raw))
-                    })
-                },
+                .onGloballyPositioned { textTopLeft = it.positionInParent() },
         )
         if (hasNote) {
             Icon(

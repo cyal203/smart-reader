@@ -200,6 +200,7 @@ fun AppNavGraph() {
                                 .putExtra(com.smartreader.app.audio.tts.TtsService.EXTRA_CHAPTER, chapter)
                                 .putExtra(com.smartreader.app.audio.tts.TtsService.EXTRA_PARAGRAPH, para)
                                 .putExtra(com.smartreader.app.audio.tts.TtsService.EXTRA_CHAR_OFFSET, charOffset)
+                                .putExtra(com.smartreader.app.audio.tts.TtsService.EXTRA_EXPLICIT_START, true)
                         )
                         vm.recordEvent(bookId, "TTS")
                     },
@@ -223,6 +224,7 @@ fun AppNavGraph() {
                                 .putExtra(com.smartreader.app.audio.tts.TtsService.EXTRA_MODE, "pdf")
                                 .putExtra(com.smartreader.app.audio.tts.TtsService.EXTRA_CHAPTER, page)
                                 .putExtra(com.smartreader.app.audio.tts.TtsService.EXTRA_CHAR_OFFSET, 0)
+                                .putExtra(com.smartreader.app.audio.tts.TtsService.EXTRA_EXPLICIT_START, true)
                         )
                         vm.recordEvent(bookId, "TTS")
                     },

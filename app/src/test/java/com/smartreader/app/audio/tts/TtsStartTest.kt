@@ -21,9 +21,15 @@ class TtsStartTest {
     }
 
     @Test
-    fun `offset no espaco usa a palavra anterior`() {
-        // "Olá" ocupa 0..2; o espaço está em 3
-        assertEquals(0, TtsStart.wordStartIn("Olá mundo", 3))
+    fun `offset no espaco prefere a palavra seguinte`() {
+        // "Olá" ocupa 0..2; o espaço está em 3 -> cai em "mundo"
+        assertEquals(4, TtsStart.wordStartIn("Olá mundo", 3))
+    }
+
+    @Test
+    fun `offset na pontuacao prefere a proxima palavra`() {
+        // vírgula em 3: "Olá, mundo"
+        assertEquals(5, TtsStart.wordStartIn("Olá, mundo", 3))
     }
 
     @Test
@@ -46,6 +52,12 @@ class TtsStartTest {
     @Test
     fun `wordAt devolve a palavra com acento`() {
         assertEquals("Divina", TtsStart.wordAt("A Divina Meia-Elfa", 6))
+    }
+
+    @Test
+    fun `wordAt inclui hifen em palavra composta`() {
+        // "A Divina Meia-Elfa" -> "Meia-Elfa" começa em 9
+        assertEquals("Meia-Elfa", TtsStart.wordAt("A Divina Meia-Elfa", 12))
     }
 
     @Test
@@ -96,5 +108,33 @@ class TtsStartTest {
     @Test
     fun `capitulo inexistente volta ao inicio do documento`() {
         assertEquals(0, TtsStart.startIndexFor(9, 0, 0, spans))
+    }
+
+    // ---- trimToWord: recorte da 1ª frase para narrar da palavra tocada ----
+
+    @Test
+    fun `trimToWord recorta no meio e ajusta offset`() {
+        val t = TtsStart.trimToWord("Era uma estranha escultura", 10, 8) // "estranha"
+        assertEquals("estranha escultura", t?.text)
+        assertEquals(18, t?.offsetInPara) // 10 + 8
+    }
+
+    @Test
+    fun `trimToWord no inicio da frase nao recorta`() {
+        val t = TtsStart.trimToWord("Era uma estranha", 5, 0)
+        assertEquals(null, t)
+    }
+
+    @Test
+    fun `trimToWord offset fora nao recorta`() {
+        val t = TtsStart.trimToWord("Era uma", 0, 99)
+        assertEquals(null, t)
+    }
+
+    @Test
+    fun `trimToWord mantem palavra composta`() {
+        val t = TtsStart.trimToWord("A Divina Meia-Elfa chegou", 0, 9)
+        assertEquals("Meia-Elfa chegou", t?.text)
+        assertEquals(9, t?.offsetInPara)
     }
 }

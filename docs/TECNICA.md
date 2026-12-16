@@ -107,14 +107,16 @@ global.
   notificação com ações (pausar/próxima/parar), divide o documento em frases
   (`splitSentences` respeitando pontuação PT-BR e abreviações) e avança
   automaticamente; no modo PDF avança de página via OCR. Aceita
-  `EXTRA_CHAR_OFFSET` para iniciar em uma posição exata: a presença do
-  extra marca pedido de posição explícita (toque em palavra / botão
-  "Ouvir"), distinto da retomada da notificação (sem extras).
-- `TtsStart`: regras puras e testadas (15 testes) para o início exato —
-  `wordStartIn`/`wordAt` resolvem a palavra tocada (offset do char) e
-  `startIndexFor` escolhe a frase inicial; a primeira frase é recortada
-  para a fala começar na palavra desejada, mantendo os offsets de
-  destaque corretos (`offsetInPara` ajustado).
+  `EXTRA_CHAR_OFFSET` + `EXTRA_EXPLICIT_START=true` para iniciar em um
+  ponto exato (toque em palavra / botão "Ouvir"): o início explícito é
+  distinto da retomada da notificação (ACTION_PLAY sem o extra), que só
+  continua de onde parou.
+- `TtsStart`: regras puras e testadas para o início exato —
+  `wordStartIn`/`wordAt` resolvem a palavra tocada (offset do char,
+  incluindo hífen/apóstrofo; toque em espaço seleciona a palavra seguinte),
+  `startIndexFor` escolhe a frase inicial e `trimToWord` recorta a 1ª frase
+  para a fala começar na palavra desejada, preservando `offsetInPara`
+  (destaque de palavra coerente).
 - `TtsSync`: `StateFlow<SyncState?>` compartilhado no processo — alimenta o
   destaque da leitura dinâmica.
 
